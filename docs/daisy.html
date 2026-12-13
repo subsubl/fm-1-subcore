@@ -146,6 +146,7 @@ function makeOldEngine(FSR){
     if (s.low > 262143) s.low = 262143; else if (s.low < -262143) s.low = -262143;
     return s.low;
   }
+  var KS = 1.25;
   var AW_LIM = 19000, AW_DLY_LIM = 16000;
   function awLimit(S, x, top) {
     var y = Math.floor(x * S.g / 32768), a = y < 0 ? -y : y;
@@ -226,8 +227,8 @@ function makeRadioIn(FS){
     k = Math.min(dec + 25, 127);
     A.envA = Math.floor(A.envA * DEC_K[k] / 32768);
     if (!A.gate) A.envA = (A.envA * 24000) >> 15;
-    idx = 86 + Math.floor(Math.max(0, v[0] - 42) * 0.48) + ((awEnv2(A.envF) * v[2]) >> 7); if (idx > 127) idx = 127;
-    A.f = CUT_F[idx]; A.q = awResq(25 + ((awEz(v[4]) * 70) >> 7) + Math.floor(Math.max(0, v[0] - 42) * 0.08)); A.tgt = A.envA;
+    var c4 = v[0] / 127; idx = 80 + Math.floor(c4 * 24) + ((awEnv2(A.envF) * v[2]) >> 7); if (idx > 127) idx = 127;
+    A.f = CUT_F[idx]; A.q = awResq(25 + ((awEz(v[4]) * 70) >> 7) + Math.floor(c4 * 16)); A.tgt = A.envA;
     var dt = v[42] / 127, dcn = 0;      /* DETUNE: the same sound, only out of tune: each note lands a little off, and the pitch sways like a worn tape */
     if (dt > 0) { A.lfo = ((A.lfo || 0) + 0.7 * 32 / FS) % 1; dcn = (A.off || 0) + Math.sin(TP * A.lfo) * dt * dt * 45 + Math.sin(TP * ((A.lfo * 2.7) % 1)) * dt * dt * 12; }
     A.pm = dcn !== 0 ? Math.pow(2, dcn / 1200) : 1; A.incb = Math.floor((A.incT >>> 0) * A.pm) >>> 0;
@@ -235,10 +236,10 @@ function makeRadioIn(FS){
   function awSample(vol) {
     var A = AW, c, la, ya;
     A.ph = (A.ph + A.incb) >>> 0; c = A.ph;
-    var th = (c >>> 0) / 4294967296 * TP, cn = Math.max(0, (AV[0] - 42) / 85), ee = A.envF / 32767, er = Math.pow(ee, 0.4), sl2 = 1.55 - 0.75 * cn, ap = 1, sw = 0, h, th2;
-    A.ph2 = ((A.ph2 || 0) + Math.floor(A.incb * 1.0008)) >>> 0; th2 = A.ph2 / 4294967296 * TP;
-    for (h = 1; h <= 14; h++) { sw += ap * (Math.sin(h * th) + 0.7 * Math.sin(h * th2)); ap = ap / Math.pow(1 + 1 / h, sl2) * er; }
-    sw = Math.floor(sw * 17000);      /* piano: a hammer that strikes bright and mellows as it rings, two strings a hair apart; the more the cutoff opens, the harder the hammer */
+    var th = (c >>> 0) / 4294967296 * TP, mo = AV[0] / 127, ms = mo * mo * (3 - 2 * mo), ee = A.envF / 32767, er = Math.pow(ee, 0.4), ap = 1, sw = 0, h, th2;
+    A.ph2 = ((A.ph2 || 0) + Math.floor(A.incb * 1.0012)) >>> 0; th2 = A.ph2 / 4294967296 * TP;
+    if (ms < 0.999) { for (h = 1; h <= 14; h++) { sw += ap * (Math.sin(h * th) + 0.7 * Math.sin(h * th2)); ap = ap / Math.pow(1 + 1 / h, 2.1) * er; } sw = Math.floor(sw * 17000); }      /* piano side: a hammer that strikes bright and mellows as it rings, two strings a hair apart */
+    if (ms > 0.001) { var sy = (((c | 0) >> 16) * 0.45 + ((A.ph2 | 0) >> 16) * 0.45) * KS; sw = sw * (1 - ms) + sy * ms; }      /* analog side: two saws a hair apart; the cutoff knob slides from the piano to this */
     if (AV[41] > 0) {                            /* WAVE: 0 = the saw you know; then a hard pulse with an octave buzz; then folded, metallic, noisy */
       var wv = AV[41] / 127, m1 = Math.min(1, wv * 3), m2 = Math.max(0, (wv - 0.3) / 0.7), pl = ((c >>> 0) < 2147483648 ? 1 : -1) * 20000, bz = (((c * 2) >>> 0) < 2147483648 ? 1 : -1) * 9000;
       sw = sw * (1 - m1) + (pl + bz * m1) * m1;
@@ -258,8 +259,8 @@ function makeRadioIn(FS){
       dmk = DRV_MK[di] + Math.floor((DRV_MK[di + 1] - DRV_MK[di]) * (du - di * 9) / 9);
       ya = Math.floor(dy * dmk / 256);
     }
-    if (AV[45] > 0) { var dd = AV[45] / 127, gg = 1 + 24 * Math.pow(dd, 1.5), xr = ya / 32768; ya = Math.floor(Math.tanh(gg * xr) * (0.25 / Math.tanh(gg * 0.25)) * (1 + 0.5 * dd) * 32768); }      /* DRIVE: a soft round clipping, the more you turn the harder it pushes; same loudness */
-    var oy = Math.floor(ya * (vol + 1) * (1600 - Math.floor(576 * AV[0] / 127)) * (1 + 0.9 * Math.max(0, (AV[0] - 42) / 85)) / 262144);
+    var dd = Math.max(0, (AV[0] - 64) / 63); if (dd > 0) { var gg = 1 + 20 * Math.pow(dd, 1.2), xr = ya / 32768; ya = Math.floor(Math.tanh(gg * xr) * (0.25 / Math.tanh(gg * 0.25)) * (1 + 1.0 * dd) * 32768); }      /* DRIVE: warm tube-like saturation that thickens the sound as you turn, same loudness */
+    var oy = Math.floor(ya * (vol + 1) * 1500 / 262144);
     return oy;      /* as loud open as closed */
   }
   function awFire(key, up) { var A = AW; A.off = AV[42] > 0 ? (Math.random() * 2 - 1) * Math.pow(AV[42] / 127, 1.6) * 70 : 0; A.incT = awNoteInc(KEY0 + key + 12 * octv[1] + up); A.inc = A.incT; A.gate = 1; A.envF = 32767; A.envA = 32767; }
@@ -268,7 +269,7 @@ function makeRadioIn(FS){
     if (!m) return;
     while (t) { n += t & 1; t >>>= 1; }
     s = A.pos++; awLit[s & 15] = T;
-    var M = n + Math.round(AV[5] / 127 * 3 * n);      /* RANGE: the chord, then one more note at a time climbing above it (up to 4 octaves of it); the pattern never moves down */ per = 2 * M - 2; if (per < 1) { i = 0 } else { q = s % per; i = q < M ? q : per - q }
+    var M = n + Math.round(AV[5] / 127 * 2 * n);      /* RANGE: the chord, then one more note at a time climbing above it (up to 4 octaves of it); the pattern never moves down */ per = 2 * M - 2; if (per < 1) { i = 0 } else { q = s % per; i = q < M ? q : per - q }
     var od = AV[43] / 127;
     if (od > 0 && Math.random() < Math.min(1, od * 1.15)) i = Math.floor(Math.random() * M);      /* ORDER: from the regular climb to a random order */
     j = i % n; up = 12 * Math.floor(i / n);
@@ -415,7 +416,7 @@ function makeRadioIn(FS){
   var OLD=makeOldEngine(FSR);OLD.voice(0);OLD.vol(1,0);OLD.master(64);var tmL=new Float32Array(1024),tmR=new Float32Array(1024),kOld=2.6;
   var FS=FSR, TP=Math.PI*2, i;
   var S={part:0,master:64,bpm:90};
-  var P={a:[0,0,0],w:[0,0,0,0]}, C={a:[0,0,0],w:[0,0,0]};      /* pots 0..1 (target / smoothed) */
+  var P={a:[0,0,0],w:[0,0,0,0,0]}, C={a:[0,0,0],w:[0,0,0,0,0]};      /* pots 0..1 (target / smoothed) */
   var MV=[127,127];
   var where={};
   /* ---------------- ARP : electric piano ---------------- */
@@ -449,9 +450,9 @@ function makeRadioIn(FS){
   function rd(buf,pos){var p=wi-pos;while(p<0)p+=DB;var i0=Math.floor(p),fr=p-i0,i1=i0+1>=DB?0:i0+1;return buf[i0]*(1-fr)+buf[i1]*fr}
   /* ---------------- WAV : round bass drone ---------------- */
   var droneK=-1,wF=0,wFt=0,wP1=0,wP2=0,wPs=0,wE=0,wPh=0,wT=0,wG=0,wRelOn=false,wFtT=0;
-  var wz=[0,0,0,0],wDl=0;
+  var wz=[0,0,0,0],wDl=0,wSub=0,wLp=0,wMph=0,lfoW=0;
   function blep(t,dt){if(t<dt){t/=dt;return t+t-t*t-1}if(t>1-dt){t=(t-1)/dt;return t*t+t+t+1}return 0}
-  function trigW(k){var m=36+k;wFt=440*Math.pow(2,(m-69)/12);if(wG<0.01||wF===0)wF=wFt;droneK=k;wPh=0;wT=0}
+  function trigW(k){var m=24+k;wFt=440*Math.pow(2,(m-69)/12);if(wG<0.01||wF===0)wF=wFt;droneK=k;wPh=0;wT=0}
   function clr(x){return x<0?0:x>1?1:x}
   /* ---------------- keys ---------------- */
   function keyDown(k,part){
@@ -483,7 +484,7 @@ function makeRadioIn(FS){
     var NB=32,done=0,j;if(tmL.length<n){tmL=new Float32Array(n);tmR=new Float32Array(n)}OLD.renderTo(tmL,tmR,n);
     while(done<n){
       var m=Math.min(NB,n-done);
-      for(j=0;j<3;j++){C.a[j]+=(P.a[j]-C.a[j])*0.06;C.w[j]+=(P.w[j]-C.w[j])*0.06}
+      for(j=0;j<3;j++){C.a[j]+=(P.a[j]-C.a[j])*0.06}for(j=0;j<5;j++){C.w[j]+=(P.w[j]-C.w[j])*0.06}
       var pa0=C.a[0],pa2=C.a[2];
       /* ARP filter */
       var cfA=Math.min(1,pa2*2),fcA=Math.min(0.45*FS,1600*Math.pow(14000/1600,cfA)),QA=0.7+3.0*Math.sin(Math.PI*cfA*0.9),kA=1/QA,gF=Math.tan(Math.PI*fcA/FS);var drA=Math.max(0,pa2*2-1),drG=1+9*drA*drA,drC=0.35/Math.tanh(0.35*drG);
@@ -492,9 +493,10 @@ function makeRadioIn(FS){
       var ss1=Math.min(1,Math.max(0,(pa0-0.08)/0.42)),ss2=Math.min(1,Math.max(0,(pa0-0.5)/0.5)),wet=Math.pow(pa0,0.6)*0.95,fb=0.25+0.52*pa0,fbc=1-Math.exp(-TP*(8000-3500*pa0)/FS),apg=0.12+0.2*pa0,rev=Math.pow(Math.max(0,(pa0-0.45)/0.55),1.2)*0.22,mdep=1+14*pa0,dTarget=stepLen*(2+ss1*ss1*(3-2*ss1)+2*ss2*ss2*(3-2*ss2));
       var volA=Math.pow(MV[0]/127,1.7),volW=Math.pow(MV[1]/127,1.7),mgn=S.master/127*1.2;
       /* WAV params */
-      var pe=C.w[0],pr=C.w[1],pc=C.w[2],dvW=P.w[3]||0;
-      var sus=1-0.3*pe,tauD=0.1+1.5*pe,Doct=0.2+3.6*Math.pow(pe,1.3)+1.6*Math.max(0,pc-0.45)/0.55,atkR=1/((0.006-0.004*pe)*FS),decW=Math.exp(-1/(tauD*FS));
-      var QW=Math.min(9.5,0.7+8.3*Math.pow(pr,1.6)+1.8*Math.pow(Math.max(0,pc-0.4)/0.6,1.4)),kW=1/QW,compW=1/(1+0.05*(QW-0.7)),baseFc=300*Math.pow(5200/300,pc);
+      var pm=C.w[0],pr=C.w[1],pc=C.w[2],pd=Math.max(0,(C.w[2]-0.5)/0.5),pf=C.w[4],pe=pm;
+      var sus=1-0.25*pm,tauD=0.12+0.5*pm,Doct=0.15+2.4*pm+1.2*Math.max(0,pc-0.5)/0.5,atkR=1/((0.006-0.004*pm)*FS),decW=Math.exp(-1/(tauD*FS));
+      var QW=Math.min(8.5,0.7+7.3*Math.pow(pr,1.5)+1.2*Math.pow(Math.max(0,pc-0.5)/0.5,1.4)),kW=1/QW,compW=1/(1+0.05*(QW-0.7)),bF0=260+220*pm,baseFc=bF0*Math.pow(1500/bF0,pc);
+      var gdr=1+22*Math.pow(pd,1.1),pds=Math.min(1,pd*4)*0.8,drK=0.5/Math.tanh(gdr*0.5);
       var gTarget=droneK>=0?1:0,gUp=1-Math.exp(-1/(0.004*FS)),gDn=1-Math.exp(-1/(0.22*FS));
       for(j=0;j<m;j++){
         /* clock */
@@ -534,16 +536,17 @@ function makeRadioIn(FS){
           wF+=(wFt-wF)*0.0012;var dt=wF/FS;
           wP1+=dt;if(wP1>=1)wP1-=1;wP2=wP1+0.35;if(wP2>=1)wP2-=1;wPs+=dt;if(wPs>=1)wPs-=1;
           var s1=2*wP1-1-blep(wP1,dt),s2=2*wP2-1-blep(wP2,dt);
-          var osc=0.5*Math.sin(TP*wPs)+0.42*s1+0.3*(s1-s2);
+          var tri=2*Math.abs(2*wPs-1)-1;var soft=0.4*Math.sin(TP*wPs)+0.85*Math.sin(2*TP*wPs)+0.5*Math.sin(3*TP*wPs)+0.25*Math.sin(4*TP*wPs)+0.08*tri,moog=0.45*s1+0.3*(s1-s2);
+          wSub+=dt*0.5;if(wSub>=1)wSub-=1;var osc=soft*0.62*(1-pm)+moog*1.0*pm; var subv=(0.12+0.1*pm)*Math.sin(TP*wSub)+(0.1+0.3*pm)*Math.sin(TP*wPs);
+          if(pf>0.002){wMph+=dt*(1+2*pf*(0.5+0.5*Math.sin(lfoW)));if(wMph>=1)wMph-=1;lfoW+=TP*0.17/FS;if(lfoW>TP*100)lfoW-=TP*100;var fmv=Math.sin(TP*wPs+4.5*Math.pow(pf,1.3)*Math.sin(TP*wMph));osc=osc*(1-0.45*pf)+0.7*pf*fmv}
           /* amp env */
           if(wPh===0){wE+=atkR;if(wE>=1){wE=1;wPh=1;wT=0}}else{wT++;wE=sus+(1-sus)*Math.pow(decW,wT)}
           var fe=Math.pow(decW,wT);if(wPh===0)fe=1;
-          var fcW=Math.min(0.45*FS,baseFc*Math.pow(wF/65.4,0.5)*Math.pow(2,Doct*fe)),gg=Math.tan(Math.PI*fcW/FS);
+          var fcW=Math.min(0.45*FS,(1+1.1*pd)*baseFc*Math.pow(wF/65.4,0.5)*Math.pow(2,Doct*fe)),gg=Math.tan(Math.PI*fcW/FS);
           var b1=1/(1+gg*(gg+kW)),b2=gg*b1,b3=gg*b2,c1=1/(1+gg*(gg+1.414)),c2=gg*c1,c3=gg*c2;
-          v3=osc-wz[1];v1=b1*wz[0]+b2*v3;v2=wz[1]+b2*wz[0]+b3*v3;wz[0]=2*v1-wz[0];wz[1]=2*v2-wz[1];
+          if(pd>0.002){var mmd=Math.min(1,pd*6),sat=Math.tanh(gdr*osc*0.9)/Math.pow(gdr,0.3);osc=osc*(1-mmd)+sat*mmd}v3=osc-wz[1];v1=b1*wz[0]+b2*v3;v2=wz[1]+b2*wz[0]+b3*v3;wz[0]=2*v1-wz[0];wz[1]=2*v2-wz[1];
           var x2=v2;v3=x2-wz[3];v1=c1*wz[2]+c2*v3;v2=wz[3]+c2*wz[2]+c3*v3;wz[2]=2*v1-wz[2];wz[3]=2*v2-wz[3];
-          var xw=v2*compW*wE*gW*(2.3+0.5*pe)*(1-0.15*pc);if(dvW>0.002){var gd=1+26*Math.pow(dvW,1.4),xd=Math.tanh(gd*xw*0.7),mm=Math.min(1,dvW*3);wDl+=(xd-wDl)*0.08;
-            var sat=(xd*0.5+(xd-wDl)*0.7*dvW)*(1+1.3*dvW);xw=xw*(1-mm)+sat*mm*0.9}
+          var xw=v2*compW*wE*gW*(2.3+0.5*pm)*(1-0.15*pc);if(pd>0.002){xw=xw*(1-pds)+pds*Math.tanh(xw*(1+5*pd))/Math.tanh(1+5*pd)*1.05}xw+=subv*wE*gW*(2.3+0.5*pm)*(1-0.15*pc);
           wy=xw*volW;
         }
         /* drums */
@@ -565,7 +568,7 @@ function makeRadioIn(FS){
   return {
     init:function(){},
     voice:function(v){S.part=v?1:0},
-    knob:function(p,k,v){if(p===0&&k===3){OLD.knob(0,9,v);return}if(p===1&&k===3){P.w[3]=v/127;return}if(p===2){if(k<4){PD[k]=v/127;dMute=false}return}if(k<3){var x=v/127;if(p===0){P.a[k]=x;OLD.knob(0,k,k===2?42+v*85/127:v)}else P.w[k]=x}},
+    knob:function(p,k,v){if(p===0&&k===3){OLD.knob(0,9,v);return}if(p===1&&k<5){P.w[k]=v/127;return}if(p===2){if(k<4){PD[k]=v/127;dMute=false}return}if(k<3){var x=v/127;if(p===0){P.a[k]=x;OLD.knob(0,k,v)}else P.w[k]=x}},
     vol:function(p,v){MV[p]=v;if(p===0)OLD.vol(0,v)},
     master:function(v){S.master=v},
     tempo:function(v){S.bpm=v;stepLen=FS*60/v/4;OLD.tempo(v)},
@@ -606,7 +609,7 @@ E('circle',{cx:cx,cy:cy,r:146,fill:'none',stroke:'#1c1c1f','stroke-width':3});
 
 (function(){function tx(x,y,t){var e=E('text',{x:x,y:y,'text-anchor':'middle',fill:'#ffffff',opacity:.85,'font-size':15,'font-weight':200,'letter-spacing':3,'font-family':'Helvetica Neue,Arial,sans-serif'});e.textContent=t}
 tx(px(28),py(78)+66,'Master');tx(px(420),py(78)+66,'Bpm');tx(px(28),py(126)+66,'Vol');tx(px(420),py(126)+66,'Vol');tx(px(420),py(188)+62,'Home');tx(px(28),py(188)+62,'Arp/Wav')})();
-R(px(51)-.6,py(40),1.2,py(162)-py(40),'#5a5a60');R(px(401)-.6,py(40),1.2,py(162)-py(40),'#5a5a60');R(px(166.5)-.6,py(40),1.2,py(162)-py(40),'#5a5a60');R(px(289.5)-.6,py(40),1.2,py(162)-py(40),'#5a5a60');R(px(14),py(165)-.6,px(434)-px(14),1.2,'#5a5a60');R(px(51)-.6,py(176),1.2,py(200)-py(176),'#5a5a60');R(px(401)-.6,py(176),1.2,py(200)-py(176),'#5a5a60');
+R(px(51)-.6,py(40),1.2,py(167)-py(40),'#5a5a60');R(px(401)-.6,py(40),1.2,py(167)-py(40),'#5a5a60');R(px(166.5)-.6,py(40),1.2,py(167)-py(40),'#5a5a60');R(px(289.5)-.6,py(40),1.2,py(167)-py(40),'#5a5a60');R(px(14),py(170)-.6,px(434)-px(14),1.2,'#5a5a60');R(px(51)-.6,py(176),1.2,py(200)-py(176),'#5a5a60');R(px(401)-.6,py(176),1.2,py(200)-py(176),'#5a5a60');
 [[6,6],[442,6],[6,206],[442,206]].forEach(function(p,q){var tx=px(p[0]),ty=py(p[1]);E('circle',{cx:tx,cy:ty,r:9,fill:'#3c3c41',stroke:'#4c4c52','stroke-width':1});E('path',{d:'M'+(tx-5)+' '+ty+'H'+(tx+5)+'M'+tx+' '+(ty-5)+'V'+(ty+5),stroke:'#121214','stroke-width':2,'stroke-linecap':'round',transform:'rotate('+(q*37+20)+' '+tx+' '+ty+')'})});
 var X=null,ready=false,voice=0,held={},K_={},SET={};
 function say(t){document.getElementById('st').textContent=t}
@@ -614,8 +617,7 @@ var i;
 
 var SAVED={};try{SAVED=JSON.parse(localStorage.getItem('daisy_knobs2')||'{}')||{}}catch(e){}
 function saveK(){try{var o={};for(var k in K_)o[k]=K_[k].get();localStorage.setItem('daisy_knobs2',JSON.stringify(o))}catch(e){}}
-function K(id,x,y,name,def,max,min,r,send,cr){r=38;var v=(typeof SAVED[id]==='number')?Math.max(min,Math.min(max,SAVED[id])):def,g=E('g',{'class':'k'});
-for(var gi=0;gi<=10;gi++){var ga=(-135+27*gi)*Math.PI/180,r1=r+7,r2=r+(gi%5===0?17:12);E('line',{x1:x+r1*Math.sin(ga),y1:y-r1*Math.cos(ga),x2:x+r2*Math.sin(ga),y2:y-r2*Math.cos(ga),stroke:'#ffffff','stroke-width':gi%5===0?2.2:1.4,'stroke-linecap':'round',opacity:gi%5===0?.7:.45,'pointer-events':'none'},g)}
+function K(id,x,y,name,def,max,min,r,send,cr){r=40;var v=(typeof SAVED[id]==='number')?Math.max(min,Math.min(max,SAVED[id])):def,g=E('g',{'class':'k'});
 E('circle',{cx:x,cy:y,r:r,fill:'#121213',stroke:'url(#rm)','stroke-width':2.2},g);
 var ln=E('line',{x1:x,y1:y-r*.1,x2:x,y2:y-r*.88,stroke:'#ecedee','stroke-width':4.5,'stroke-linecap':'butt'},g);
 function set(n,quiet){v=Math.max(min,Math.min(max,n));ln.setAttribute('transform','rotate('+(-135+270*((cr?Math.round(v):v)-min)/(max-min))+' '+x+' '+y+')');if(!quiet){saveK()}if(!quiet&&ready)send(Math.round(v))}
@@ -623,7 +625,7 @@ set(v,true);var y0,v0;g.addEventListener('pointerdown',function(e){e.preventDefa
 g.addEventListener('pointermove',function(e){if(g.hasPointerCapture(e.pointerId))set(v0+(y0-e.clientY)*(max-min)/180)});
 g.addEventListener('wheel',function(e){e.preventDefault();set(cr?Math.round(v)-Math.sign(e.deltaY):v-Math.sign(e.deltaY)*(max-min)/50)},{passive:false});g.addEventListener('dblclick',function(){set(def)});
 K_[id]={set:set,def:def,get:function(){return v}}}
-var fx=[[px(112),py(22),'#ff7dcd'],[px(344),py(22),'#70aaff']].map(function(d){return LED(d[0],d[1],d[2])});
+var fx=[[px(112),py(27),'#ff7dcd'],[px(344),py(27),'#70aaff']].map(function(d){return LED(d[0],d[1],d[2])});
 var pled=LED(px(14),py(38),'#ff3b30');
 function mkL(x,c){return E('circle',{cx:px(x),cy:py(172),r:7,fill:c,opacity:.12})}
 var fH=0;function mixH(t){var a=[11,11,12],b=[255,59,48];return 'rgb('+[0,1,2].map(function(i){return Math.round(a[i]+(b[i]-a[i])*t)}).join(',')+')'}
@@ -631,17 +633,18 @@ function fade(v,t,k){return v+(t-v)*k}
 /* level rows: 8 soft LEDs above each block of pots, they fill (blue, then pink, then red) as the knobs of the block are turned */
 var CPK=[[255,205,232],[255,42,168]],CBL=[[176,208,255],[40,110,255]];      /* each block keeps its own colour: pale to vivid pink for the ARP, pale to vivid blue for the WAV */
 function lvcol(c,t){return 'rgb('+[0,1,2].map(function(i){return Math.round(c[0][i]+(c[1][i]-c[0][i])*t)}).join(',')+')'}
-function mkRow(cx,c){var a=[];for(var i=0;i<8;i++)a.push(E('circle',{cx:px(cx-35+10*i),cy:py(33),r:7,fill:lvcol(c,i/7),opacity:.12}));return a}
+function mkRow(cx,c){var a=[];for(var i=0;i<8;i++)a.push(E('circle',{cx:px(cx-35+10*i),cy:py(38),r:7,fill:lvcol(c,i/7),opacity:.12}));return a}
 var CGR=[[196,255,206],[40,220,90]],CRD=[[255,176,166],[255,40,30]];
 function mkRow4(cx,cy,c){var a=[];for(var i=0;i<4;i++)a.push(E('circle',{cx:px(cx-10.5+7*i),cy:py(cy),r:7,fill:lvcol(c,i/3),opacity:.1}));return a}
 var VR=[[mkRow4(28,101,CGR),'mst',0,127],[mkRow4(28,149,CPK),'va',0,127],[mkRow4(420,101,CRD),'bpm',40,200],[mkRow4(420,149,CBL),'vw',0,127]],VL=[0,0,0,0];
-var rowA=mkRow(112,CPK),rowW=mkRow(344,CBL),lvA=0,lvW=0,ACTA=['a0','a1','a2','a3'],ACTW=['w0','w1','w2','w3'];
+var CAM=[[226,200,255],[150,70,235]],DL=[190,228,266].map(function(x){return [E('circle',{cx:px(x),cy:py(160),r:7,fill:lvcol(CAM,.6),opacity:.1})]}),DLV=[0,0,0];
+var rowA=mkRow(112,CPK),rowW=mkRow(344,CBL),lvA=0,lvW=0,ACTA=['a0','a1','a2'],ACTW=['w0','w1','w2','w4'];
 function lvl(ids){var t=0;ids.forEach(function(id){t+=K_[id].get()/127});return Math.min(1,t/9)}
 function showRow(row,l){var n=row.length;for(var i=0;i<n;i++){var f=Math.max(0,Math.min(1,l*n-i));row[i].setAttribute('opacity',(.1+.9*f).toFixed(3))}}
 function blink(){var arp=X.amask()!==0,bass=X.hasbass()>0;fx[0](arp);fx[1](bass)}
 function knobs(){
 var GX=[74,112,150],WX=[306,344,382],GY=[67,105,143];
-var AR=[['RANGE',1,0],['DELAY',0,0],['CUTOFF',2,0],['DRIVE',3,0]],WA=[['ENV',0,0],['RESO',1,0],['CUTOFF',2,0],['DRIVE',3,0]];
+var AR=[['RANGE',1,0],['DELAY',0,0],['CUTOFF',2,0]],WA=[['MOOG',0,0],['RESO',1,0],['CUTOFF',2,0],['FM WARP',4,0]];
 for(var q=0;q<9;q++)(function(q){var c=q%3,r=Math.floor(q/3),a=AR[q],w=WA[q];
 K('a'+q,px(GX[c]),py(GY[r]),a?a[0]:'',a?a[2]:0,127,0,38,function(v){if(a)X.knob(0,a[1],v)});
 K('w'+q,px(WX[c]),py(GY[r]),w?w[0]:'',w?w[2]:0,127,0,38,function(v){if(w)X.knob(1,w[1],v)})})(q);
@@ -703,8 +706,8 @@ function powerOn(){boot().then(function(){if(!power)return;ready=true;X.voice(vo
 function setPower(on){power=on;rocker(on);pled(on);sg.setAttribute('aria-checked',on);if(on)powerOn();else{if(useW)post({c:'mute'});ready=false;held={};kd={};peak=0;voice=0;say('Machine éteinte : clique sur ON / OFF')}}
 sg.addEventListener('pointerdown',function(e){e.preventDefault();if(bin)setPower(!power)});
 function render(L,Rr,n,rate){X.renderTo(L,Rr,n);for(var i=0;i<n;i++){var a=L[i],b=Rr[i];L[i]=a>1?1:a<-1?-1:a;Rr[i]=b>1?1:b<-1?-1:b}}
-function dark(){lvA=lvW=0;showRow(rowA,0);showRow(rowW,0);VL=[0,0,0,0];VR.forEach(function(r){showRow(r[0],0)});fx.forEach(function(f){f(false)});bm(false);nl.forEach(function(l){l(false)});bh(false)}
-function draw(){fH=fade(fH,ready?1:0,0.06);bh(fH>0.02,mixH(fH));if(ready){lvA+=(lvl(ACTA)-lvA)*0.035;lvW+=(lvl(ACTW)-lvW)*0.035;showRow(rowA,lvA);showRow(rowW,lvW);VR.forEach(function(r,i){var k=K_[r[1]];VL[i]+=((k.get()-r[2])/(r[3]-r[2])-VL[i])*0.12;showRow(r[0],VL[i])});var am=X.amask();
+function dark(){lvA=lvW=0;showRow(rowA,0);showRow(rowW,0);VL=[0,0,0,0];DL.forEach(function(r){showRow(r,0)});VR.forEach(function(r){showRow(r[0],0)});fx.forEach(function(f){f(false)});bm(false);nl.forEach(function(l){l(false)});bh(false)}
+function draw(){fH=fade(fH,ready?1:0,0.06);bh(fH>0.02,mixH(fH));if(ready){lvA+=(lvl(ACTA)-lvA)*0.035;lvW+=(lvl(ACTW)-lvW)*0.035;showRow(rowA,lvA);showRow(rowW,lvW);DL.forEach(function(r,i){DLV[i]+=(K_['d'+i].get()/127-DLV[i])*0.12;showRow(r,DLV[i])});VR.forEach(function(r,i){var k=K_[r[1]];VL[i]+=((k.get()-r[2])/(r[3]-r[2])-VL[i])*0.12;showRow(r[0],VL[i])});var am=X.amask();
 bm(true,voice?'#70aaff':'#ff7dcd');
 var bk=X.basskey();nl.forEach(function(l,i){var k=NK[i],w=voice&&(!!held[k]||bk===k),p=(!voice&&!!held[k])||!!((am>>>k)&1);l(w||p,w?'#70aaff':'#ff7dcd')});blink()}else dark();
 requestAnimationFrame(draw)}
