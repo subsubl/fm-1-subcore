@@ -79,7 +79,7 @@ static uint32_t pw2(int32_t x100)               /* 2^(x/1200), Q16, x in cents *
         return o >= 0 ? v << o : v >> -o;
     }
 }
-static uint32_t mulq16(uint32_t a, uint32_t r) { return (uint32_t)(((uint64_t)a * r) >> 16); }
+static uint32_t ae_mulq(uint32_t a, uint32_t r) { return (uint32_t)(((uint64_t)a * r) >> 16); }
 static int32_t tanhq(int32_t x)                 /* tanh of a Q15 number (up to 4.0 and beyond: it is 1), Q15 */
 {
     uint32_t at = (uint32_t)(x < 0 ? -x : x), ti;
@@ -115,15 +115,15 @@ static int32_t tclip(int32_t x)
     return x < 0 ? -a : a;
 }
 
-static uint32_t rng = 2463534242u;
-static uint32_t rnd32(void) { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return rng; }
-static int32_t noise(void) { return (int32_t)(rnd32() >> 16) - 32768; }
-static uint32_t rnd7(void) { return rnd32() >> 25; }          /* 0..127 */
+static uint32_t ae_rng = 2463534242u;
+static uint32_t ae_rnd(void) { ae_rng ^= ae_rng << 13; ae_rng ^= ae_rng >> 17; ae_rng ^= ae_rng << 5; return ae_rng; }
+static int32_t ae_noise(void) { return (int32_t)(ae_rnd() >> 16) - 32768; }
+static uint32_t ae_r7(void) { return ae_rnd() >> 25; }          /* 0..127 */
 
 /* ================================================================================================================
  * The engine (the audio interrupt only). One clock of 16 steps for the three voices.
  * ============================================================================================================ */
-static uint32_t st_cnt, stp;                    /* frames into the step, the step 0..15 */
+static uint32_t ae_stcnt, ae_stp;                    /* frames into the step, the step 0..15 */
 static uint32_t hm_s, hm_n;                     /* HOME: 0 playing, 1 fading, 2 silent; frames faded */
 static int32_t hm_g = 32768;
 #define HM_LEN (4u * 44100u)
@@ -140,8 +140,8 @@ static void arp_trig(uint32_t note, int32_t cents)
     av_t *v = &AV[av_next];
     uint32_t inc = note_inc(note);
     av_next = (av_next + 1u) & 7u;
-    v->i1 = mulq16(inc, pw2(cents - 6)); v->i2 = mulq16(inc, pw2(cents + 6));
-    v->p1 = rnd32(); v->p2 = rnd32(); v->e = E30; v->a = 0;
+    v->i1 = ae_mulq(inc, pw2(cents - 6)); v->i2 = ae_mulq(inc, pw2(cents + 6));
+    v->p1 = ae_rnd(); v->p2 = ae_rnd(); v->e = E30; v->a = 0;
 }
 static void arp_step(void)
 {
@@ -151,13 +151,13 @@ static void arp_step(void)
     if (!m) return;
     for (o = 0; o < R; o++) for (k = 0; k < 27u; k++) if (m >> k & 1u) L[n++] = (uint8_t)(k + 12u * o);
     idx = a_cnt % n; a_cnt++;
-    if (c && rnd7() < ((c * 115u) >> 7)) idx = rnd32() % n;       /* knob 4: the arpeggio goes off the rails */
+    if (c && ae_r7() < ((c * 115u) >> 7)) idx = ae_rnd() % n;       /* knob 4: the arpeggio goes off the rails */
     note = 41u + L[idx];
-    if (c && rnd7() < (c >> 1)) note = rnd7() < 64u ? note + 12u : note - 12u;
-    if (c && rnd7() < (c >> 2)) return;                            /* a rest */
-    if (c) det = (((int32_t)rnd7() - 64) * (int32_t)c) / 203;
+    if (c && ae_r7() < (c >> 1)) note = ae_r7() < 64u ? note + 12u : note - 12u;
+    if (c && ae_r7() < (c >> 2)) return;                            /* a rest */
+    if (c) det = (((int32_t)ae_r7() - 64) * (int32_t)c) / 203;
     arp_trig(note, det);
-    if (c && rnd7() < ((c * 51u) >> 7)) { a_ret = step_len / 2u; a_retn = note + (rnd7() < 64u ? 0u : 7u); }
+    if (c && ae_r7() < ((c * 51u) >> 7)) { a_ret = step_len / 2u; a_retn = note + (ae_r7() < 64u ? 0u : 7u); }
 }
 
 /* ---- WAV: a drone bass. A sine that turns into saw + sub, a 4-pole ladder with its envelope, a wobble and an FM */
@@ -174,7 +174,7 @@ static void bass_block(void)                    /* every 32 frames */
     if (sp > 127u) sp = 127u;
     b_lph += 32u * (4u * HZ_INC / 10u + (sp * 5u * HZ_INC) / 127u);                    /* the wobble: 0.4 .. 5.4 Hz */
     vib = (sn(b_lph) * (int32_t)(70u * sp / 127u)) >> 15;                              /* up to 0.7 of a semitone */
-    b_incv = mulq16(b_inc, pw2(vib));
+    b_incv = ae_mulq(b_inc, pw2(vib));
     b_rF = (int32_t)RT(500u - 400u * m / 127u);
     b_k8 = (int32_t)BK8[res];
     b_g8 = (int32_t)((256u + ((uint32_t)b_k8 * 90u >> 8)) * 410u >> 8);
@@ -235,7 +235,7 @@ static int32_t kit_sample(void)
     }
     if (snr_e > 1000) {
         int32_t body, tone;
-        n = noise();
+        n = ae_noise();
         snr_l += ((n - snr_l) * 3932) >> 15;
         snr_ph += 185u * HZ_INC;
         body = (int32_t)(((int64_t)snr_l * 72090 >> 15) * (snr_e >> 15) >> 15);
@@ -245,7 +245,7 @@ static int32_t kit_sample(void)
         snr_t -= (int32_t)(((int64_t)snr_t * RT(50u)) >> 24);
     }
     if (hat_e > 1000) {
-        n = noise();
+        n = ae_noise();
         hat_l += (n - hat_l) >> 1;
         out += (((int32_t)(((int64_t)(n - hat_l) * (hat_e >> 15)) >> 15) * 13107) >> 15) * (int32_t)P[10] >> 7;
         hat_e -= (int32_t)(((int64_t)hat_e * RT(22u)) >> 24);
@@ -273,13 +273,13 @@ static int32_t radio_sample(void)
     dist = d - (int32_t)STN[si]; if (dist < 0) dist = -dist;
     sg = 32768 - dist * 32768 / 1311; if (sg < 0) sg = 0; sg = (sg * sg) >> 15;
     t9 = (rd_t * 9u / 44100u) & 15u; t6 = (rd_t * 6u / 44100u) & 1u; t4 = (rd_t * 4u / 44100u) & 1u;
-    n = noise();
+    n = ae_noise();
     /* the hiss: a band-pass that follows the dial (300 Hz .. 9 kHz) */
     fc = (uint32_t)(((uint64_t)pw2((int32_t)((uint32_t)d * 6000u >> 15)) * 300u) >> 16);
     f = 2 * sn(fc * 48696u); if (f > 30000) f = 30000;
     svf(&rd_sv, n, f, 36000);
     x = (int32_t)(((int64_t)rd_sv.band * 29491 >> 15) * (32768 - ((sg * 27853) >> 15)) >> 15);
-    if ((rnd32() >> 12) < 2097u) rd_cr = 32768;                 /* a crackle now and then (0.0005 per frame) */
+    if ((ae_rnd() >> 12) < 2097u) rd_cr = 32768;                 /* a crackle now and then (0.0005 per frame) */
     rd_cr -= rd_cr >> 7;
     x += ((n * rd_cr) >> 15) >> 1;
     /* the whistle between the stations: the beat note falls to nothing when the station is tuned */
@@ -291,11 +291,11 @@ static int32_t radio_sample(void)
     if (sg > 30) {
         if (si == 0) { rd_a += 650u * HZ_INC; s = (0xB5D1u >> t9) & 1u ? sn(rd_a) : 0; }
         else if (si == 1) { rd_l += 5u * HZ_INC; rd_m += 20150u; rd_a += (uint32_t)(440 + ((70 * sn(rd_l)) >> 15)) * HZ_INC; s = (int32_t)(((int64_t)sn(rd_a) * (19661 + ((13107 * sn(rd_m)) >> 15))) >> 15); }
-        else if (si == 2) { if (rd_hold == 0) { rd_f = 300u + rnd32() % 1500u; rd_hold = 4851u; rd_b2 = 32768; } rd_hold--; rd_b2 -= rd_b2 >> 11; rd_a += rd_f * HZ_INC; s = (sn(rd_a) * rd_b2) >> 15; }
+        else if (si == 2) { if (rd_hold == 0) { rd_f = 300u + ae_rnd() % 1500u; rd_hold = 4851u; rd_b2 = 32768; } rd_hold--; rd_b2 -= rd_b2 >> 11; rd_a += rd_f * HZ_INC; s = (sn(rd_a) * rd_b2) >> 15; }
         else if (si == 3) { rd_a += 110u * HZ_INC; s = (int32_t)rd_a < 0 ? -19661 : 19661; if (!t6) s = (s * 5) >> 5; }
         else if (si == 4) {
             int32_t br;
-            if (rd_hold == 0) { rd_f = 200u + rnd32() % 2300u; rd_hold = 3528u; rd_b2 = (rnd32() % 10u) < 8u; }
+            if (rd_hold == 0) { rd_f = 200u + ae_rnd() % 2300u; rd_hold = 3528u; rd_b2 = (ae_rnd() % 10u) < 8u; }
             rd_hold--;
             br = rd_f * 41u > 32768u ? 32768 : (int32_t)(rd_f * 41u);
             rd_a += rd_f * HZ_INC;
@@ -393,10 +393,10 @@ static void app_audio(int32_t *out, uint32_t n)
         }
         blk--;
 
-        if (++st_cnt >= step_len) {              /* the clock: a 16th */
-            st_cnt = 0;
-            if (hm_s != 2u) { arp_step(); if (kit_run) kit_hit(stp); }
-            stp = (stp + 1u) & 15u;
+        if (++ae_stcnt >= step_len) {              /* the clock: a 16th */
+            ae_stcnt = 0;
+            if (hm_s != 2u) { arp_step(); if (kit_run) kit_hit(ae_stp); }
+            ae_stp = (ae_stp + 1u) & 15u;
         }
         if (hm_s == 2u) continue;                /* silent after HOME: nothing to compute */
         if (a_ret && --a_ret == 0) arp_trig(a_retn, 0);
