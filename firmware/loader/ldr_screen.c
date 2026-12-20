@@ -5,7 +5,7 @@
  * loader at every power-on and showed a black screen; now it shows the FirmWare's quiet picture and, while it writes,
  * only the percent:
  *   the night blue with three flat bars, pink, blue and violet (the same as the FirmWare's start screen, filled)
- *   while it writes: the percent in pink (the ARP's colour), nothing else; while it waits: the picture alone
+ *   while it writes: the percent in violet (the KIT's colour), nothing else; while it waits: the picture alone
  *   if the install fails: "FAILED" in the same place
  * Drawn with lcd_fill only (rectangles), with the loader's own letters (the app area may be half written: never read),
  * before USB starts (USB is polled: the panel's ~0.3 s init would leave the host's enumeration unanswered).
@@ -102,9 +102,9 @@ static void ldr_paint(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)   /* t
 {
     ldr_cx0 = x0; ldr_cy0 = y0; ldr_cx1 = x1; ldr_cy1 = y1;
     ldr_fc(0, 0, 240, 240, LDR_BG);
-    ldr_fc(24, 84, 192, 8, LDR_RGB(0xFF, 0x7D, 0xCD));                  /* pink: the ARP */
-    ldr_fc(24, 114, 192, 8, LDR_RGB(0x70, 0xAA, 0xFF));                 /* blue: the WAV */
-    ldr_fc(24, 144, 192, 8, LDR_RGB(0xA6, 0x6B, 0xFF));                 /* violet: the KIT */
+    ldr_fc(24, 75, 192, 8, LDR_RGB(0xFF, 0x7D, 0xCD));                  /* pink: the ARP */
+    ldr_fc(24, 116, 192, 8, LDR_RGB(0x70, 0xAA, 0xFF));                 /* blue: the WAV */
+    ldr_fc(24, 157, 192, 8, LDR_RGB(0xA6, 0x6B, 0xFF));                 /* violet: the KIT */
     ldr_cx0 = 0; ldr_cy0 = 0; ldr_cx1 = 240u; ldr_cy1 = 240u;
 }
 
@@ -121,7 +121,7 @@ static void ldr_band(const char *t)
 {
     ldr_paint(LDR_BX0, LDR_BY0, LDR_BX1, LDR_BY1);
     if (t)
-        ldr_text(196, 3, LDR_COLOUR, t);
+        ldr_text(196, 3, LDR_RGB(0xA6, 0x6B, 0xFF), t);   /* the percent in the KIT's violet */
 }
 static void ldr_screen(void)
 {
