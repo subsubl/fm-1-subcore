@@ -102,9 +102,9 @@ static void ldr_paint(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)   /* t
 {
     ldr_cx0 = x0; ldr_cy0 = y0; ldr_cx1 = x1; ldr_cy1 = y1;
     ldr_fc(0, 0, 240, 240, LDR_BG);
-    ldr_fc(24, 75, 192, 8, LDR_RGB(0xFF, 0x7D, 0xCD));                  /* pink: the ARP */
-    ldr_fc(24, 116, 192, 8, LDR_RGB(0x70, 0xAA, 0xFF));                 /* blue: the WAV */
-    ldr_fc(24, 157, 192, 8, LDR_RGB(0xA6, 0x6B, 0xFF));                 /* violet: the KIT */
+    ldr_fc(24, 85, 192, 8, LDR_RGB(0xFF, 0x7D, 0xCD));                  /* pink: the ARP */
+    ldr_fc(24, 126, 192, 8, LDR_RGB(0x70, 0xAA, 0xFF));                 /* blue: the WAV */
+    ldr_fc(24, 167, 192, 8, LDR_RGB(0xA6, 0x6B, 0xFF));                 /* violet: the KIT */
     ldr_cx0 = 0; ldr_cy0 = 0; ldr_cx1 = 240u; ldr_cy1 = 240u;
 }
 
