@@ -684,67 +684,116 @@ static const uint8_t *dm_rows(char ch)
     return DM_F[0];
 }
 
-/* how lit the letter i is at t ms: 0..256. It comes on softly (a smooth ramp over 2 s) with a slow flutter on the way up */
-#define SP_ON0 500u
-#define SP_STEP 330u
-#define SP_FL 2000u
-#define SP_END 6200u
-static uint32_t dm_level(uint32_t i, uint32_t t)
+/* ---- the picture: 240 x 240, the horizon at y 134 ---- */
+#define SP_RGB(r, g, b) ((uint16_t)((((r) & 0xF8u) << 8) | (((g) & 0xFCu) << 3) | ((b) >> 3)))
+#define SP_HZ 134u
+static const uint32_t sp_cx0 = 0, sp_cy0 = 0, sp_cx1 = 240u, sp_cy1 = 240u;
+static void sp_fc(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)   /* a fill, cut to the clip */
 {
-    uint32_t st = SP_ON0 + i * SP_STEP, u, e, s, d;
-    if (t < st) return 0;
-    u = t - st >= SP_FL ? 256u : (t - st) * 256u / SP_FL;
-    e = u * u * (768u - 2u * u) >> 16;
-    s = (uint32_t)(32768 + sn(u * 29371945u + i * 1162060969u));       /* 0.5 + 0.5 sin(u * 11 + i * 1.7), in Q16 */
-    d = (256u - u) * s >> 17;
-    return e * (256u - d) >> 8;
+    int32_t x1 = x + w, y1 = y + h;
+    if (x < (int32_t)sp_cx0) x = (int32_t)sp_cx0;
+    if (y < (int32_t)sp_cy0) y = (int32_t)sp_cy0;
+    if (x1 > (int32_t)sp_cx1) x1 = (int32_t)sp_cx1;
+    if (y1 > (int32_t)sp_cy1) y1 = (int32_t)sp_cy1;
+    if (x1 > x && y1 > y)
+        lcd_fill((uint32_t)x, (uint32_t)y, (uint32_t)(x1 - x), (uint32_t)(y1 - y), c);
 }
-
-static void splash_draw(uint32_t t)
+static uint32_t sp_mix(uint16_t a, uint16_t b, uint32_t t, uint32_t d)   /* a -> b, t / d of the way (RGB565, a channel at a time) */
 {
-    uint32_t band, g, r, q, l, w;
-    const uint32_t X0 = (240u - 17u * 11u) / 2u, Y0 = (240u - 15u * 11u) / 2u;
-    for (band = 0; band < 4u; band++) {
-        int32_t by = (int32_t)band * SB;
-        cv_begin(240, SB, C_BG);
-        for (g = 1; g < 8u; g++) {                                         /* the grid, and the two axes brighter */
-            cv_rect((int32_t)(g * 30u), 0, 1, SB, g == 4u ? C_AXIS : C_GRID);
-            cv_rect(0, (int32_t)(g * 30u) - by, 240, 1, g == 4u ? C_AXIS : C_GRID);
-        }
-        for (g = 0; g <= 240u; g += 12u) {                                 /* ticks on the axes */
-            cv_rect((int32_t)g, 118 - by, 1, 5, C_AXIS);
-            cv_rect(118, (int32_t)g - by, 5, 1, C_AXIS);
-        }
-        for (w = 0; w < 2u; w++)
-            for (l = 0; l < 3u; l++) {
-                const uint8_t *rows = dm_rows("ARPWAV"[w * 3u + l]);
-                uint16_t c = dm_mix(w ? C_WAV : C_ARP, 256u);
-                uint32_t lv = dm_level(w * 3u + l, t);
-                uint16_t cl = dm_mix(c, 18u + (238u * lv >> 8));           /* .07 + .93 * level */
-                for (r = 0; r < 7u; r++)
-                    for (q = 0; q < 5u; q++)
-                        if (rows[r] >> (4u - q) & 1u)
-                            cv_rect((int32_t)(X0 + (l * 6u + q) * 11u), (int32_t)(Y0 + (w * 8u + r) * 11u) - by, 9, 9, cl);
-            }
-        cv_blit(0, (uint32_t)by);
-        lcd_sync();
+    uint32_t ar = a >> 11, ag = (a >> 5) & 63u, ab = a & 31u, br = b >> 11, bg = (b >> 5) & 63u, bb = b & 31u;
+    uint32_t r = (ar * (d - t) + br * t) / d, g = (ag * (d - t) + bg * t) / d, bl = (ab * (d - t) + bb * t) / d;
+    return (r << 11) | (g << 5) | bl;
+}
+#define SP_SKY0 SP_RGB(0x09, 0x0B, 0x20)
+#define SP_SKY1 SP_RGB(0x1D, 0x0F, 0x45)
+#define SP_SKY2 SP_RGB(0x3B, 0x1D, 0x7A)
+#define SP_PINK SP_RGB(0xFF, 0x7D, 0xCD)
+#define SP_BLUE SP_RGB(0x70, 0xAA, 0xFF)
+#define SP_VIOLET SP_RGB(0xA6, 0x6B, 0xFF)
+#define SP_MOUNT SP_RGB(0x15, 0x0A, 0x30)
+static uint16_t sp_sky(uint32_t y)                 /* the sky's colour at a line: 3 stops over 134 lines */
+{
+    return y < 74u ? (uint16_t)sp_mix(SP_SKY0, SP_SKY1, y, 74u) : (uint16_t)sp_mix(SP_SKY1, SP_SKY2, y - 74u > 60u ? 60u : y - 74u, 60u);
+}
+static uint16_t sp_ground(uint32_t y) { return (uint16_t)sp_mix(SP_RGB(0x12, 0x30, 0x6A), SP_RGB(0x08, 0x0F, 0x2A), y - SP_HZ, 106u); }
+static const uint8_t RX1[7] = {0, 18, 34, 52, 70, 86, 100}, RH1[7] = {14, 30, 18, 40, 20, 12, 8};          /* the left mountains */
+static const uint8_t RX2[7] = {140, 156, 176, 194, 210, 228, 239}, RH2[7] = {8, 18, 44, 24, 34, 16, 22};   /* the right ones */
+static uint32_t sp_ridge(const uint8_t *px, const uint8_t *ph, uint32_t x)   /* the height of a polyline at a column, x inside it */
+{
+    uint32_t k = 0, x0, x1, h0, h1;
+    while (k < 5u && x > px[k + 1u]) k++;
+    x0 = px[k]; x1 = px[k + 1u]; h0 = ph[k]; h1 = ph[k + 1u];
+    if (x1 == x0) return h0;
+    return h1 >= h0 ? h0 + (h1 - h0) * (x - x0) / (x1 - x0) : h0 - (h0 - h1) * (x - x0) / (x1 - x0);
+}
+static uint32_t sp_h(uint32_t x, uint32_t *edge)   /* the mountains' height at a column; *edge: 1 if the violet line is drawn there */
+{
+    uint32_t h1 = x <= 100u ? sp_ridge(RX1, RH1, x) : 8u * (240u - x) / 140u;
+    uint32_t h2 = x < 140u ? 8u * x / 140u : sp_ridge(RX2, RH2, x);
+    *edge = (x <= 100u && h1 >= h2) || (x >= 140u && h2 >= h1);
+    return h1 > h2 ? h1 : h2;
+}
+static uint32_t sp_isqrt(uint32_t n)
+{
+    uint32_t r = 0;
+    while ((r + 1u) * (r + 1u) <= n)
+        r++;
+    return r;
+}
+static void sp_paint(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)   /* the whole picture, or a rectangle of it */
+{
+    uint32_t y, x, i, hp = 0, h, e;
+    (void)x0; (void)y0; (void)x1; (void)y1;
+    for (y = 0; y < SP_HZ; y += 2u)                                     /* the sky: bands of 2 lines */
+        sp_fc(0, (int32_t)y, 240, 2, sp_sky(y));
+    for (i = 0; i < 46u; i++) {                                          /* the stars: fixed, dim, a little less as they go down */
+        uint32_t sx = i * 97u % 240u, sy = i * 53u % 118u + 2u, kd = i % 3u, a = 60u * (150u - sy) / 150u;
+        sp_fc((int32_t)sx, (int32_t)sy, kd == 2u ? 2 : 1, 1, (uint16_t)sp_mix(sp_sky(sy), kd ? SP_RGB(0xCF, 0xD8, 0xFF) : SP_RGB(0xFF, 0x9F, 0xDC), a, 100u));
     }
+    for (y = 83u; y < SP_HZ; y++) {                                     /* the pink setting sun: a disc of 25, three stripes let the sky through */
+        uint32_t dy = y > 108u ? y - 108u : 108u - y, w = sp_isqrt(625u - dy * dy);
+        uint16_t c = y < 108u ? (uint16_t)sp_mix(SP_RGB(0xFF, 0xC4, 0xE8), SP_PINK, y - 83u, 25u) : (uint16_t)sp_mix(SP_PINK, SP_RGB(0xA8, 0x3F, 0x93), y - 108u, 25u);
+        if (y == 107u || (y >= 115u && y < 117u) || (y >= 124u && y < 127u))
+            continue;
+        sp_fc((int32_t)(120u - w), (int32_t)y, (int32_t)(2u * w), 1, c);
+    }
+    for (x = 0; x < 240u; x++) {                                         /* the mountains: a column each, the violet line on top */
+        h = sp_h(x, &e);
+        if (h > 1u) sp_fc((int32_t)x, (int32_t)(SP_HZ - h + 1u), 1, (int32_t)(h - 1u), SP_MOUNT);
+        if (e) {
+            uint32_t top = h > hp ? h : hp, run = (h > hp ? h - hp : hp - h) + 1u;
+            if (x == 0) { top = h; run = 1u; }
+            sp_fc((int32_t)x, (int32_t)(SP_HZ - top), 1, (int32_t)run, SP_VIOLET);
+        }
+        hp = h;
+    }
+    for (y = SP_HZ; y < 240u; y += 4u)                                  /* the ground: bands of 4 lines */
+        sp_fc(0, (int32_t)y, 240, 4, sp_ground(y));
+    for (i = 0; i < 12u; i++) {                                          /* the grid: 12 lines across, closer and brighter as they come */
+        y = SP_HZ + 106u * i * i / 144u;
+        sp_fc(0, (int32_t)y, 240, 1, (uint16_t)sp_mix(sp_ground(y), SP_BLUE, 30u + 70u * i / 12u, 100u));
+    }
+    for (i = 0; i <= 14u; i++)                                           /* 29 lines running to the horizon's middle */
+        for (y = SP_HZ; y < 240u; y++) {
+            uint32_t xa = 120u + 3u * i + 43u * i * (y - SP_HZ) / 106u, xb = 120u + 3u * i + 43u * i * (y + 1u - SP_HZ) / 106u;
+            uint16_t c = (uint16_t)sp_mix(sp_ground(y), SP_BLUE, 60u, 100u);
+            if (y < sp_cy0 || y >= sp_cy1) continue;
+            sp_fc((int32_t)xa, (int32_t)y, (int32_t)(xb > xa ? xb - xa : 1u), 1, c);
+            if (i) sp_fc((int32_t)(240u - xb), (int32_t)y, (int32_t)(xb > xa ? xb - xa : 1u), 1, c);
+        }
+    sp_fc(0, (int32_t)SP_HZ, 240, 1, SP_BLUE);                        /* the horizon */
 }
 
-static void splash(void)                        /* black, then the scope and the name, letter by letter (6.2 s) */
+
+#define SP_END 4200u
+static void splash(void)                        /* the start picture of the emulator: night sky, setting sun, mountains, blue grid (4.2 s) */
 {
-    uint32_t t0 = fm1_ms, t, tl = 0, lq = ~0u, q, i;
+    uint32_t t0 = fm1_ms;
     lcd_fill(0, 0, 240, 240, C_BLACK);
-    do {
-        t = fm1_ms - t0;
+    sp_paint(0, 0, 240u, 240u);
+    lcd_sync();
+    while (fm1_ms - t0 < SP_END)
         platform_poll();
-        if (lq == ~0u || t - tl >= 40u) {       /* the picture follows every 40 ms, only when a letter changed */
-            tl = t;
-            q = 0;
-            for (i = 0; i < 6u; i++) q = q * 31u + (dm_level(i, t) >> 2);
-            if (q != lq) { lq = q; splash_draw(t); }
-        }
-    } while (t < SP_END);
     lcd_fill(0, 0, 240, 240, C_BG);
 }
 
@@ -771,36 +820,19 @@ static void draw_battery(uint32_t raw)          /* top right: a battery with fou
     cv_rect(38, 5, 3, 4, c);
     for (i = 0; i < lv; i++) cv_rect((int32_t)(11u + 6u * i), 5, 5, 4, c);
     cv_text(24 - (int32_t)text_w(&FONT_S, s) / 2, 18, &FONT_S, s, C_LAB);
-    cv_blit(192, 0);
+    cv_blit(176, 8);
     lcd_sync();
 }
 
 static const uint16_t VCOL[3] = {C_ARP, C_WAV, C_KIT};
-static void draw_title(uint32_t tg)             /* the voice's name in dot-matrix letters: ARP, WAV, KIT (the same as the emulator) */
-{
-    static const char *const NM[3] = {"ARP", "WAV", "KIT"};
-    uint32_t l, r, q;
-    cv_begin(68, 28, C_BG);
-    for (l = 0; l < 3u; l++) {
-        const uint8_t *rows = dm_rows(NM[tg][l]);
-        for (r = 0; r < 7u; r++)
-            for (q = 0; q < 5u; q++)
-                if (rows[r] >> (4u - q) & 1u) cv_rect((int32_t)((l * 6u + q) * 4u), (int32_t)(r * 4u), 3, 3, VCOL[tg]);
-    }
-    cv_blit(86, 8);
-    lcd_sync();
-}
-static const char *const UINAME[3][4] = {{"", "", "", ""}, {"", "", "", ""}, {"KICK", "SNARE", "HI-HAT", "FM"}};   /* the bars have no name, except the KIT's */
-
-static void draw_knob(uint32_t y, uint32_t v, uint16_t col, const char *name)
+static void draw_knob(uint32_t y, uint32_t v, uint16_t col)   /* a bar across the screen, a 24 px margin each side, no name */
 {
     cv_begin(240, 22, C_BG);
-    cv_text(12, 3, &FONT_S, name, C_LAB);
-    cv_rect(104, 9, 124, 4, C_TRK);
-    cv_rect(104, 9, (int32_t)(v * 124u / 127u), 4, col);
+    cv_rect(24, 7, 192, 8, C_TRK);
+    cv_rect(24, 7, (int32_t)(v * 192u / 127u), 8, col);
     cv_blit(0, y);
 }
-static uint32_t row_y(uint32_t row) { return 56u + 30u * row; }   /* four rows: the four knobs (the 4th of ARP and WAV is the volume) */
+static uint32_t row_y(uint32_t row) { return 78u + 41u * row; }   /* four rows: the four knobs (the 4th of ARP and WAV is the volume) */
 
 /* ---- the main loop: no settings are kept; every start is the same. HOME only cuts the sound: the knobs stay where they are. */
 static struct { uint8_t v[NP], bpm, pos; } set;
@@ -819,10 +851,10 @@ static void draw_status(uint32_t bpm)           /* top left: the tempo, only the
 {
     char s[6], *p = put_num(s, bpm);
     *p = 0;
-    cv_begin(60, 16, C_BG);                     /* 60 wide from x 12: it ends well before the title (x 86) */
+    cv_begin(56, 16, C_BG);                     /* 56 wide from x 24: it ends well before the title (x 86) */
     cv_text(0, 0, &FONT_S, s, C_LAB);
     cv_text(1, 0, &FONT_S, s, C_LAB);           /* drawn twice, one pixel apart: a little heavier than the battery percentage */
-    cv_blit(12, 8);
+    cv_blit(24, 16);
     lcd_sync();
 }
 
@@ -901,16 +933,15 @@ static void app_main(void)
             fm1_led_key(KEY_LED(k), (keys >> k & 1u) || (a_mask >> k & 1u) || b_key == k);
 
         if (tg != view_drawn) {
-            lcd_fill(0, 44, 240, 196, C_BG);
+            lcd_fill(0, 48, 240, 192, C_BG);
             view_drawn = tg;
-            cv_begin(190, 36, C_BG); cv_blit(0, 8); lcd_sync();               /* wipe the old title; the battery stays */
-            draw_title(tg);
+            cv_begin(172, 36, C_BG); cv_blit(0, 8); lcd_sync();               /* wipe the old title; the battery stays */
             for (k = 0; k < 4u; k++) drawn[k] = ~0u;
             bpm_drawn = ~0u;
         }
         for (k = 0; k < 4u; k++) {
             uint32_t v = set.v[tg * 4u + k];
-            if (v != drawn[k]) { drawn[k] = v; draw_knob(row_y(k), v, VCOL[tg], UINAME[tg][k]); }
+            if (v != drawn[k]) { drawn[k] = v; draw_knob(row_y(k), v, VCOL[tg]); }
         }
         if (set.bpm != bpm_drawn) { bpm_drawn = set.bpm; draw_status(set.bpm); }
         if (fm1_ms - bat_t > 2000u || !bat) {            /* the battery, every 2 s, smoothed */
