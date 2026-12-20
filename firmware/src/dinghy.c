@@ -684,116 +684,28 @@ static const uint8_t *dm_rows(char ch)
     return DM_F[0];
 }
 
-/* ---- the picture: 240 x 240, the horizon at y 134 ---- */
-#define SP_RGB(r, g, b) ((uint16_t)((((r) & 0xF8u) << 8) | (((g) & 0xFCu) << 3) | ((b) >> 3)))
-#define SP_HZ 134u
-static const uint32_t sp_cx0 = 0, sp_cy0 = 0, sp_cx1 = 240u, sp_cy1 = 240u;
-static void sp_fc(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)   /* a fill, cut to the clip */
+/* ---- the start screen: three flat bars on the night blue, filling one after the other like knobs turned up ---- */
+#define SP_PINK RGB(255, 125, 205)
+#define SP_BLUE RGB(112, 170, 255)
+#define SP_VIOL RGB(167, 107, 255)
+#define SP_END 5000u
+static void splash(void)
 {
-    int32_t x1 = x + w, y1 = y + h;
-    if (x < (int32_t)sp_cx0) x = (int32_t)sp_cx0;
-    if (y < (int32_t)sp_cy0) y = (int32_t)sp_cy0;
-    if (x1 > (int32_t)sp_cx1) x1 = (int32_t)sp_cx1;
-    if (y1 > (int32_t)sp_cy1) y1 = (int32_t)sp_cy1;
-    if (x1 > x && y1 > y)
-        lcd_fill((uint32_t)x, (uint32_t)y, (uint32_t)(x1 - x), (uint32_t)(y1 - y), c);
-}
-static uint32_t sp_mix(uint16_t a, uint16_t b, uint32_t t, uint32_t d)   /* a -> b, t / d of the way (RGB565, a channel at a time) */
-{
-    uint32_t ar = a >> 11, ag = (a >> 5) & 63u, ab = a & 31u, br = b >> 11, bg = (b >> 5) & 63u, bb = b & 31u;
-    uint32_t r = (ar * (d - t) + br * t) / d, g = (ag * (d - t) + bg * t) / d, bl = (ab * (d - t) + bb * t) / d;
-    return (r << 11) | (g << 5) | bl;
-}
-#define SP_SKY0 SP_RGB(0x09, 0x0B, 0x20)
-#define SP_SKY1 SP_RGB(0x1D, 0x0F, 0x45)
-#define SP_SKY2 SP_RGB(0x3B, 0x1D, 0x7A)
-#define SP_PINK SP_RGB(0xFF, 0x7D, 0xCD)
-#define SP_BLUE SP_RGB(0x70, 0xAA, 0xFF)
-#define SP_VIOLET SP_RGB(0xA6, 0x6B, 0xFF)
-#define SP_MOUNT SP_RGB(0x15, 0x0A, 0x30)
-static uint16_t sp_sky(uint32_t y)                 /* the sky's colour at a line: 3 stops over 134 lines */
-{
-    return y < 74u ? (uint16_t)sp_mix(SP_SKY0, SP_SKY1, y, 74u) : (uint16_t)sp_mix(SP_SKY1, SP_SKY2, y - 74u > 60u ? 60u : y - 74u, 60u);
-}
-static uint16_t sp_ground(uint32_t y) { return (uint16_t)sp_mix(SP_RGB(0x12, 0x30, 0x6A), SP_RGB(0x08, 0x0F, 0x2A), y - SP_HZ, 106u); }
-static const uint8_t RX1[7] = {0, 18, 34, 52, 70, 86, 100}, RH1[7] = {14, 30, 18, 40, 20, 12, 8};          /* the left mountains */
-static const uint8_t RX2[7] = {140, 156, 176, 194, 210, 228, 239}, RH2[7] = {8, 18, 44, 24, 34, 16, 22};   /* the right ones */
-static uint32_t sp_ridge(const uint8_t *px, const uint8_t *ph, uint32_t x)   /* the height of a polyline at a column, x inside it */
-{
-    uint32_t k = 0, x0, x1, h0, h1;
-    while (k < 5u && x > px[k + 1u]) k++;
-    x0 = px[k]; x1 = px[k + 1u]; h0 = ph[k]; h1 = ph[k + 1u];
-    if (x1 == x0) return h0;
-    return h1 >= h0 ? h0 + (h1 - h0) * (x - x0) / (x1 - x0) : h0 - (h0 - h1) * (x - x0) / (x1 - x0);
-}
-static uint32_t sp_h(uint32_t x, uint32_t *edge)   /* the mountains' height at a column; *edge: 1 if the violet line is drawn there */
-{
-    uint32_t h1 = x <= 100u ? sp_ridge(RX1, RH1, x) : 8u * (240u - x) / 140u;
-    uint32_t h2 = x < 140u ? 8u * x / 140u : sp_ridge(RX2, RH2, x);
-    *edge = (x <= 100u && h1 >= h2) || (x >= 140u && h2 >= h1);
-    return h1 > h2 ? h1 : h2;
-}
-static uint32_t sp_isqrt(uint32_t n)
-{
-    uint32_t r = 0;
-    while ((r + 1u) * (r + 1u) <= n)
-        r++;
-    return r;
-}
-static void sp_paint(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)   /* the whole picture, or a rectangle of it */
-{
-    uint32_t y, x, i, hp = 0, h, e;
-    (void)x0; (void)y0; (void)x1; (void)y1;
-    for (y = 0; y < SP_HZ; y += 2u)                                     /* the sky: bands of 2 lines */
-        sp_fc(0, (int32_t)y, 240, 2, sp_sky(y));
-    for (i = 0; i < 46u; i++) {                                          /* the stars: fixed, dim, a little less as they go down */
-        uint32_t sx = i * 97u % 240u, sy = i * 53u % 118u + 2u, kd = i % 3u, a = 60u * (150u - sy) / 150u;
-        sp_fc((int32_t)sx, (int32_t)sy, kd == 2u ? 2 : 1, 1, (uint16_t)sp_mix(sp_sky(sy), kd ? SP_RGB(0xCF, 0xD8, 0xFF) : SP_RGB(0xFF, 0x9F, 0xDC), a, 100u));
-    }
-    for (y = 83u; y < SP_HZ; y++) {                                     /* the pink setting sun: a disc of 25, three stripes let the sky through */
-        uint32_t dy = y > 108u ? y - 108u : 108u - y, w = sp_isqrt(625u - dy * dy);
-        uint16_t c = y < 108u ? (uint16_t)sp_mix(SP_RGB(0xFF, 0xC4, 0xE8), SP_PINK, y - 83u, 25u) : (uint16_t)sp_mix(SP_PINK, SP_RGB(0xA8, 0x3F, 0x93), y - 108u, 25u);
-        if (y == 107u || (y >= 115u && y < 117u) || (y >= 124u && y < 127u))
-            continue;
-        sp_fc((int32_t)(120u - w), (int32_t)y, (int32_t)(2u * w), 1, c);
-    }
-    for (x = 0; x < 240u; x++) {                                         /* the mountains: a column each, the violet line on top */
-        h = sp_h(x, &e);
-        if (h > 1u) sp_fc((int32_t)x, (int32_t)(SP_HZ - h + 1u), 1, (int32_t)(h - 1u), SP_MOUNT);
-        if (e) {
-            uint32_t top = h > hp ? h : hp, run = (h > hp ? h - hp : hp - h) + 1u;
-            if (x == 0) { top = h; run = 1u; }
-            sp_fc((int32_t)x, (int32_t)(SP_HZ - top), 1, (int32_t)run, SP_VIOLET);
-        }
-        hp = h;
-    }
-    for (y = SP_HZ; y < 240u; y += 4u)                                  /* the ground: bands of 4 lines */
-        sp_fc(0, (int32_t)y, 240, 4, sp_ground(y));
-    for (i = 0; i < 12u; i++) {                                          /* the grid: 12 lines across, closer and brighter as they come */
-        y = SP_HZ + 106u * i * i / 144u;
-        sp_fc(0, (int32_t)y, 240, 1, (uint16_t)sp_mix(sp_ground(y), SP_BLUE, 30u + 70u * i / 12u, 100u));
-    }
-    for (i = 0; i <= 14u; i++)                                           /* 29 lines running to the horizon's middle */
-        for (y = SP_HZ; y < 240u; y++) {
-            uint32_t xa = 120u + 3u * i + 43u * i * (y - SP_HZ) / 106u, xb = 120u + 3u * i + 43u * i * (y + 1u - SP_HZ) / 106u;
-            uint16_t c = (uint16_t)sp_mix(sp_ground(y), SP_BLUE, 60u, 100u);
-            if (y < sp_cy0 || y >= sp_cy1) continue;
-            sp_fc((int32_t)xa, (int32_t)y, (int32_t)(xb > xa ? xb - xa : 1u), 1, c);
-            if (i) sp_fc((int32_t)(240u - xb), (int32_t)y, (int32_t)(xb > xa ? xb - xa : 1u), 1, c);
-        }
-    sp_fc(0, (int32_t)SP_HZ, 240, 1, SP_BLUE);                        /* the horizon */
-}
-
-
-#define SP_END 4200u
-static void splash(void)                        /* the start picture of the emulator: night sky, setting sun, mountains, blue grid (4.2 s) */
-{
-    uint32_t t0 = fm1_ms;
-    lcd_fill(0, 0, 240, 240, C_BLACK);
-    sp_paint(0, 0, 240u, 240u);
+    static const uint16_t BC[3] = {SP_PINK, SP_BLUE, SP_VIOL};
+    uint32_t t0 = fm1_ms, t, k, w, u, dw[3] = {0, 0, 0};
+    lcd_fill(0, 0, 240, 240, C_BG);
     lcd_sync();
-    while (fm1_ms - t0 < SP_END)
+    do {
+        t = fm1_ms - t0;
         platform_poll();
+        for (k = 0; k < 3u; k++) {                           /* slow, smooth, a knob turned gently */
+            uint32_t st = 500u + 600u * k;
+            u = t <= st ? 0u : t - st >= 2400u ? 256u : (t - st) * 256u / 2400u;
+            u = u * u * (768u - 2u * u) >> 16;                 /* slow start, slow end (smoothstep) */
+            w = 192u * u >> 8;
+            if (w > dw[k]) { lcd_fill(24u + dw[k], 84u + 30u * k, w - dw[k], 8, BC[k]); dw[k] = w; lcd_sync(); }
+        }
+    } while (t < SP_END);
     lcd_fill(0, 0, 240, 240, C_BG);
 }
 
