@@ -694,7 +694,7 @@ static void splash(void)
     static const uint16_t BC[3] = {SP_PINK, SP_BLUE, SP_VIOL};
     uint32_t t0 = fm1_ms, t, k, w, u, dw[3] = {0, 0, 0};
     lcd_fill(0, 0, 240, 240, C_BG);
-    for (k = 0; k < 3u; k++) lcd_fill(24, 75u + 41u * k, 192, 8, C_TRK);   /* the same tracks as the parts' screens */
+    for (k = 0; k < 3u; k++) lcd_fill(24, 85u + 41u * k, 192, 8, C_TRK);   /* the same tracks as the parts' screens */
     lcd_sync();
     do {
         t = fm1_ms - t0;
@@ -704,7 +704,7 @@ static void splash(void)
             u = t <= st ? 0u : t - st >= 2400u ? 256u : (t - st) * 256u / 2400u;
             u = u * u * (768u - 2u * u) >> 16;                 /* slow start, slow end (smoothstep) */
             w = 192u * u >> 8;
-            if (w > dw[k]) { lcd_fill(24u + dw[k], 75u + 41u * k, w - dw[k], 8, BC[k]); dw[k] = w; lcd_sync(); }
+            if (w > dw[k]) { lcd_fill(24u + dw[k], 85u + 41u * k, w - dw[k], 8, BC[k]); dw[k] = w; lcd_sync(); }
         }
     } while (t < SP_END);
     lcd_fill(0, 0, 240, 240, C_BG);
