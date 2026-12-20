@@ -687,13 +687,14 @@ static const uint8_t *dm_rows(char ch)
 /* ---- the start screen: three flat bars on the night blue, filling one after the other like knobs turned up ---- */
 #define SP_PINK RGB(255, 125, 205)
 #define SP_BLUE RGB(112, 170, 255)
-#define SP_VIOL RGB(167, 107, 255)
+#define SP_VIOL C_KIT                   /* the KIT's violet: exactly the same */
 #define SP_END 5000u
 static void splash(void)
 {
     static const uint16_t BC[3] = {SP_PINK, SP_BLUE, SP_VIOL};
     uint32_t t0 = fm1_ms, t, k, w, u, dw[3] = {0, 0, 0};
     lcd_fill(0, 0, 240, 240, C_BG);
+    for (k = 0; k < 3u; k++) lcd_fill(24, 75u + 41u * k, 192, 8, C_TRK);   /* the same tracks as the parts' screens */
     lcd_sync();
     do {
         t = fm1_ms - t0;
@@ -703,7 +704,7 @@ static void splash(void)
             u = t <= st ? 0u : t - st >= 2400u ? 256u : (t - st) * 256u / 2400u;
             u = u * u * (768u - 2u * u) >> 16;                 /* slow start, slow end (smoothstep) */
             w = 192u * u >> 8;
-            if (w > dw[k]) { lcd_fill(24u + dw[k], 84u + 30u * k, w - dw[k], 8, BC[k]); dw[k] = w; lcd_sync(); }
+            if (w > dw[k]) { lcd_fill(24u + dw[k], 75u + 41u * k, w - dw[k], 8, BC[k]); dw[k] = w; lcd_sync(); }
         }
     } while (t < SP_END);
     lcd_fill(0, 0, 240, 240, C_BG);
@@ -720,10 +721,10 @@ static char *put_num(char *p, uint32_t v)
 #define BAT_LO 505u                             /* ADC reading of an empty / a full battery: an estimate (to be set from two real readings) */
 #define BAT_HI 630u
 static uint32_t bat_pct(uint32_t raw) { return raw <= BAT_LO ? 0u : raw >= BAT_HI ? 100u : (raw - BAT_LO) * 100u / (BAT_HI - BAT_LO); }   /* like a phone: 0..100 % */
-static void draw_battery(uint32_t raw)          /* top right: a battery with four bars, and its percentage under it (the font of the knob names) */
+static void draw_battery(uint32_t raw, uint16_t col)          /* top right: a battery with four bars, and its percentage under it (the font of the knob names) */
 {
     uint32_t pct = bat_pct(raw), lv = (pct + 12u) / 25u, i;
-    uint16_t c = lv == 0u ? RGB(255, 80, 90) : C_LAB;
+    uint16_t c = lv == 0u ? RGB(255, 80, 90) : col;
     char s[6], *p = put_num(s, pct);
     *p++ = '%'; *p = 0;
     cv_begin(48, 38, C_BG);
@@ -731,7 +732,7 @@ static void draw_battery(uint32_t raw)          /* top right: a battery with fou
     cv_rect(9, 3, 28, 8, C_BG);
     cv_rect(38, 5, 3, 4, c);
     for (i = 0; i < lv; i++) cv_rect((int32_t)(11u + 6u * i), 5, 5, 4, c);
-    cv_text(24 - (int32_t)text_w(&FONT_S, s) / 2, 18, &FONT_S, s, C_LAB);
+    cv_text(24 - (int32_t)text_w(&FONT_S, s) / 2, 18, &FONT_S, s, col);
     cv_blit(176, 8);
     lcd_sync();
 }
@@ -759,13 +760,13 @@ static int32_t turn(uint32_t *t, int32_t e)     /* detents -> a step; turn fast 
     return step * e;
 }
 
-static void draw_status(uint32_t bpm)           /* top left: the tempo, only the number (the font of the knob names) */
+static void draw_status(uint32_t bpm, uint16_t col)           /* top left: the tempo, only the number (the font of the knob names) */
 {
     char s[6], *p = put_num(s, bpm);
     *p = 0;
     cv_begin(56, 16, C_BG);                     /* 56 wide from x 24: it ends well before the title (x 86) */
-    cv_text(0, 0, &FONT_S, s, C_LAB);
-    cv_text(1, 0, &FONT_S, s, C_LAB);           /* drawn twice, one pixel apart: a little heavier than the battery percentage */
+    cv_text(0, 0, &FONT_S, s, col);
+    cv_text(1, 0, &FONT_S, s, col);           /* drawn twice, one pixel apart: a little heavier than the battery percentage */
     cv_blit(24, 16);
     lcd_sync();
 }
@@ -773,7 +774,7 @@ static void draw_status(uint32_t bpm)           /* top left: the tempo, only the
 static void app_main(void)
 {
     uint8_t sv[12];
-    uint32_t dirty = 0, chg_t = 0;
+    uint32_t dirty = 0, chg_t = 0, kit_clr = 0;
     uint32_t prev = 0, drawn[4] = {~0u, ~0u, ~0u, ~0u}, view_drawn = ~0u, kt[6] = {0, 0, 0, 0, 0, 0}, k, b, rel, bat = 0, bat_t = 0, bat_drawn = ~0u, bpm_drawn = ~0u;
     int32_t e;
 
@@ -834,6 +835,12 @@ static void app_main(void)
             if (x != (int32_t)set.bpm) { set.bpm = (uint8_t)x; apply_tempo((uint32_t)x); dirty = 1; chg_t = fm1_ms; }
         }
 
+        if (hm_s == 2u && !kit_clr) {             /* silent after HOME: the 4 KIT knobs fall back to 0, as at power-on */
+            for (k = 8u; k < NP; k++) { set.v[k] = 0; P[k] = 0; }
+            drawn[0] = drawn[1] = drawn[2] = drawn[3] = ~0u;
+            kit_clr = 1;
+        }
+        if (hm_s != 2u) kit_clr = 0;
         if (dirty && hm_s == 2u && fm1_ms - chg_t > 2000u) {   /* silent after HOME: the flash may be written */
             for (k = 0; k < 8u; k++) sv[k] = set.v[k];
             sv[8] = set.bpm; sv[9] = set.pos; sv[10] = 1u; sv[11] = 0u;
@@ -849,18 +856,18 @@ static void app_main(void)
             view_drawn = tg;
             cv_begin(172, 36, C_BG); cv_blit(0, 8); lcd_sync();               /* wipe the old title; the battery stays */
             for (k = 0; k < 4u; k++) drawn[k] = ~0u;
-            bpm_drawn = ~0u;
+            bpm_drawn = ~0u; bat_drawn = ~0u;                                  /* the tempo and the battery take the colour of the part */
         }
         for (k = 0; k < 4u; k++) {
             uint32_t v = set.v[tg * 4u + k];
             if (v != drawn[k]) { drawn[k] = v; draw_knob(row_y(k), v, VCOL[tg]); }
         }
-        if (set.bpm != bpm_drawn) { bpm_drawn = set.bpm; draw_status(set.bpm); }
+        if (set.bpm != bpm_drawn) { bpm_drawn = set.bpm; draw_status(set.bpm, VCOL[tg]); }
         if (fm1_ms - bat_t > 2000u || !bat) {            /* the battery, every 2 s, smoothed */
             int32_t r = fm1_adc_read(FM1_ADC_BATT);
             bat_t = fm1_ms;
             if (r >= 0) bat = bat ? (bat * 3u + (uint32_t)r + 2u) / 4u : (uint32_t)r + 1u;
         }
-        if (bat != bat_drawn) { bat_drawn = bat; draw_battery(bat); }
+        if (bat != bat_drawn) { bat_drawn = bat; draw_battery(bat, VCOL[tg]); }
     }
 }
