@@ -39,6 +39,9 @@ static const uint32_t GT[140] = {187,195,204,213,222,232,242,253,264,276,288,301
 /* ---- shared with the audio ISR: one writer each */
 static volatile uint32_t P[NP] = {0, 0, 0, 100, 0, 0, 0, 100, 0, 0, 0, 0};
 static volatile uint32_t step_len = 5512u;      /* frames per 16th (120 BPM) */
+/* the FM-1 keyboard: the low row (the white keys) = our 12 keys; bit n of fm1_in.notes = the n-th semitone from the lowest key.
+ * The 12 first white keys, in a row: bits 0 2 4 6 7 9 11 12 14 16 18 19 -> do re mi fa sol la si do re mi fa sol. The upper row (the black keys) is off. */
+static const uint8_t KB[12] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19};
 #define NKEYS 12u                               /* 12 keys: do re mi fa sol la si do re mi fa sol; the keys above are disabled */
 static volatile uint32_t a_mask;                /* the held chord: bit k = key k (for the LEDs) */
 static volatile uint32_t b_key = 255u;          /* the bass note's key, 255: none */
@@ -801,7 +804,8 @@ static void app_main(void)
         tg = set.pos;
         cur_tg = tg;
 
-        keys = fm1_in.notes & ((1u << NKEYS) - 1u);   /* only the 12 first keys exist: the upper ones are off */
+        { uint32_t n = fm1_in.notes, j; keys = 0;     /* only our 12 keys exist (the white ones, in a row): all the other keys are off */
+          for (j = 0; j < NKEYS; j++) if (n >> KB[j] & 1u) keys |= 1u << j; }
         down = keys & ~prev;
         up = prev & ~keys;
         prev = keys;
@@ -851,7 +855,7 @@ static void app_main(void)
         }
 
         for (k = 0; k < NKEYS; k++)             /* the lights: the keys held, the arp chord and the bass note */
-            fm1_led_key(KEY_LED(k), (keys >> k & 1u) || (a_mask >> k & 1u) || b_key == k);
+            fm1_led_key(KEY_LED(KB[k]), (keys >> k & 1u) || (a_mask >> k & 1u) || b_key == k);
 
         if (tg != view_drawn) {
             lcd_fill(0, 56, 240, 184, C_BG);
