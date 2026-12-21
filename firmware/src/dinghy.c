@@ -39,6 +39,7 @@ static const uint32_t GT[140] = {187,195,204,213,222,232,242,253,264,276,288,301
 /* ---- shared with the audio ISR: one writer each */
 static volatile uint32_t P[NP] = {0, 0, 0, 100, 0, 0, 0, 100, 0, 0, 0, 0};
 static volatile uint32_t step_len = 5512u;      /* frames per 16th (120 BPM) */
+#define NKEYS 12u                               /* 12 keys: do re mi fa sol la si do re mi fa sol; the keys above are disabled */
 static volatile uint32_t a_mask;                /* the held chord: bit k = key k (for the LEDs) */
 static volatile uint32_t b_key = 255u;          /* the bass note's key, 255: none */
 static volatile uint32_t cur_tg;                /* the voice on the screen: 0 ARP, 1 WAV, 2 KIT */
@@ -194,7 +195,7 @@ static void arp_rebuild(void)
 {
     uint32_t k, m = a_mask;
     a_n = 0;
-    for (k = 0; k < 27u; k++) if (m >> k & 1u) a_list[a_n++] = (uint8_t)k;
+    for (k = 0; k < NKEYS; k++) if (m >> k & 1u) a_list[a_n++] = (uint8_t)k;
 }
 static uint32_t arp_midi(uint32_t idx) { return 48u + deg(a_list[idx % a_n]) + 12u * (idx / a_n); }   /* the list: the chord, then the chord an octave up... */
 static void av_rates(av_t *v)
@@ -505,7 +506,7 @@ static void key_up(uint32_t k)
 static void keys_release(void)                   /* the voice changed: the keys held let go */
 {
     uint32_t k;
-    for (k = 0; k < 27u; k++) key_up(k);
+    for (k = 0; k < NKEYS; k++) key_up(k);
     a_heldn = 0;
 }
 static void ev_drain(void)
@@ -513,8 +514,8 @@ static void ev_drain(void)
     while (ev_r != ev_w) {
         uint32_t e = ev_q[ev_r & 31u];
         ev_r++;
-        if (e < 27u) key_down(e);
-        else if (e >= 32u && e < 59u) key_up(e - 32u);
+        if (e < NKEYS) key_down(e);
+        else if (e >= 32u && e < 32u + NKEYS) key_up(e - 32u);
         else if (e == EV_HOME) { if (hm_s == 0) { hm_s = 1; hm_n = 0; } }
         else if (e == EV_REL) keys_release();
         else if (e == EV_KIT) { resume(); kit_run = 1u; }
@@ -653,9 +654,9 @@ static void app_audio(int32_t *out, uint32_t n)
 #define C_LAB RGB(176, 152, 255)
 #define C_TRK RGB(30, 29, 68)
 #define C_CPU RGB(96, 90, 160)
-#define C_ARP RGB(255, 125, 205)
-#define C_WAV RGB(112, 170, 255)
-#define C_KIT RGB(166, 107, 255)
+#define C_ARP RGB(255, 40, 190)
+#define C_WAV RGB(40, 200, 255)
+#define C_KIT RGB(160, 50, 255)
 
 /* ---- the start screen and the titles: an oscilloscope (night blue, a faint grid) and the name in dot-matrix letters,
    lit one letter after the other (the same picture as the emulator and the web page). The screen is black until it starts. */
@@ -685,8 +686,8 @@ static const uint8_t *dm_rows(char ch)
 }
 
 /* ---- the start screen: three flat bars on the night blue, filling one after the other like knobs turned up ---- */
-#define SP_PINK RGB(255, 125, 205)
-#define SP_BLUE RGB(112, 170, 255)
+#define SP_PINK RGB(255, 40, 190)
+#define SP_BLUE RGB(40, 200, 255)
 #define SP_VIOL C_KIT                   /* the KIT's violet: exactly the same */
 #define SP_END 5000u
 static void splash(void)
@@ -733,7 +734,7 @@ static void draw_battery(uint32_t raw, uint16_t col)          /* top right: a ba
     cv_rect(38, 5, 3, 4, c);
     for (i = 0; i < lv; i++) cv_rect((int32_t)(11u + 6u * i), 5, 5, 4, c);
     cv_text(24 - (int32_t)text_w(&FONT_S, s) / 2, 18, &FONT_S, s, col);
-    cv_blit(176, 8);
+    cv_blit(176, 16);
     lcd_sync();
 }
 
@@ -767,7 +768,7 @@ static void draw_status(uint32_t bpm, uint16_t col)           /* top left: the t
     cv_begin(56, 16, C_BG);                     /* 56 wide from x 24: it ends well before the title (x 86) */
     cv_text(0, 0, &FONT_S, s, col);
     cv_text(1, 0, &FONT_S, s, col);           /* drawn twice, one pixel apart: a little heavier than the battery percentage */
-    cv_blit(24, 16);
+    cv_blit(24, 24);
     lcd_sync();
 }
 
@@ -778,6 +779,7 @@ static void app_main(void)
     uint32_t prev = 0, drawn[4] = {~0u, ~0u, ~0u, ~0u}, view_drawn = ~0u, kt[6] = {0, 0, 0, 0, 0, 0}, k, b, rel, bat = 0, bat_t = 0, bat_drawn = ~0u, bpm_drawn = ~0u;
     int32_t e;
 
+    lcd_fill(0, 0, 240, 240, C_BG); lcd_sync();           /* first of all: the night blue wipes whatever the screen showed before */
     for (k = 0; k < NP; k++) set.v[k] = DEF[k];
     set.bpm = 120; set.pos = 0;
     if (settings_load(sv, sizeof sv) == 0 && sv[10] == 1u && sv[8] >= 20u && sv[8] <= 200u && sv[9] <= 2u) {
@@ -799,11 +801,11 @@ static void app_main(void)
         tg = set.pos;
         cur_tg = tg;
 
-        keys = fm1_in.notes;
+        keys = fm1_in.notes & ((1u << NKEYS) - 1u);   /* only the 12 first keys exist: the upper ones are off */
         down = keys & ~prev;
         up = prev & ~keys;
         prev = keys;
-        for (k = 0; k < 27u; k++) {             /* the keys go to the audio interrupt, which owns the clock */
+        for (k = 0; k < NKEYS; k++) {           /* the keys go to the audio interrupt, which owns the clock */
             if (down >> k & 1u) ev_post(k);
             if (up >> k & 1u) ev_post(32u + k);
         }
@@ -848,13 +850,13 @@ static void app_main(void)
             dirty = 0;
         }
 
-        for (k = 0; k < 27u; k++)               /* the lights: the keys held, the arp chord and the bass note */
+        for (k = 0; k < NKEYS; k++)             /* the lights: the keys held, the arp chord and the bass note */
             fm1_led_key(KEY_LED(k), (keys >> k & 1u) || (a_mask >> k & 1u) || b_key == k);
 
         if (tg != view_drawn) {
-            lcd_fill(0, 48, 240, 192, C_BG);
+            lcd_fill(0, 56, 240, 184, C_BG);
             view_drawn = tg;
-            cv_begin(172, 36, C_BG); cv_blit(0, 8); lcd_sync();               /* wipe the old title; the battery stays */
+            cv_begin(172, 40, C_BG); cv_blit(0, 16); lcd_sync();               /* wipe the old title; the battery stays */
             for (k = 0; k < 4u; k++) drawn[k] = ~0u;
             bpm_drawn = ~0u; bat_drawn = ~0u;                                  /* the tempo and the battery take the colour of the part */
         }
