@@ -102,9 +102,9 @@ static void ldr_paint(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)   /* t
 {
     ldr_cx0 = x0; ldr_cy0 = y0; ldr_cx1 = x1; ldr_cy1 = y1;
     ldr_fc(0, 0, 240, 240, LDR_BG);
-    ldr_fc(24, 85, 192, 8, LDR_RGB(0xFF, 0x7D, 0xCD));                  /* pink: the ARP */
-    ldr_fc(24, 126, 192, 8, LDR_RGB(0x70, 0xAA, 0xFF));                 /* blue: the WAV */
-    ldr_fc(24, 167, 192, 8, LDR_RGB(0xA6, 0x6B, 0xFF));                 /* violet: the KIT */
+    ldr_fc(24, 85, 192, 8, LDR_RGB(0xFF, 0x28, 0xBE));                  /* pink: the ARP */
+    ldr_fc(24, 126, 192, 8, LDR_RGB(0x28, 0xC8, 0xFF));                 /* blue: the WAV */
+    ldr_fc(24, 167, 192, 8, LDR_RGB(0xA0, 0x32, 0xFF));                 /* violet: the KIT */
     ldr_cx0 = 0; ldr_cy0 = 0; ldr_cx1 = 240u; ldr_cy1 = 240u;
 }
 
@@ -121,7 +121,7 @@ static void ldr_band(const char *t)
 {
     ldr_paint(LDR_BX0, LDR_BY0, LDR_BX1, LDR_BY1);
     if (t)
-        ldr_text(196, 3, LDR_RGB(0xA6, 0x6B, 0xFF), t);   /* the percent in the KIT's violet */
+        ldr_text(196, 3, LDR_RGB(0xA0, 0x32, 0xFF), t);   /* the percent in the KIT's violet */
 }
 static void ldr_screen(void)
 {
