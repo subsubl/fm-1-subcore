@@ -1,0 +1,9 @@
+# TWOOP host acceptance script (line syntax: tests/host.c read_script()).
+# Every key event is at >= 6000 ms, so the render is audible whatever the splash length.
+# Masks are raw FM-1 note bits: bit 7 = C4, the middle white key (our key 4 via KB[]).
+# Enc ids are the panel's: ENC_KNOB1 = 2 .. ENC_KNOB4 = 5; "enc 3 12" turns KNOB 2 (FM depth).
+6000 keys 0x80
+7000 enc 3 12
+8000 keys 0x0
+8500 shot
+10000 end

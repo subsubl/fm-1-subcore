@@ -31,3 +31,16 @@ the GPL. It marks Dinghy itself; a fork uses its own logo.
 
 "Felucca" and "Hügelton Instruments" are names of Hügelton Instruments; "M-VAVE", "FM-1", "SMK-37" and "MKE-P37"
 belong to their owners. Dinghy is not made or endorsed by them.
+
+## TWOOP (this fork)
+
+Copyright (C) 2026 TWOOP contributors (Prometheus lab), for the changes listed below; everything inherited stays
+under the copyrights and licences above. TWOOP is GPL-3.0-only, like Dinghy.
+
+Changes from Dinghy: the app engine in `firmware/src/dinghy.c` was replaced — the ARP WAV demo became TWOOP, an
+eight-voice two-operator FM synth — and the identity strings changed (`APP_NAME`, `tools/build.py`'s BOARD_PREFIX /
+DATA_FAMILY / SCREEN_NAME / SCREEN_COLOUR, `store.h`'s STORE_MAGIC / DATA_FAMILY fallbacks). The splash was shortened
+to ~1.5 s and the screens reduced to one page; settings persistence was dropped for v0.1. Package and binary filenames
+are unchanged (`dinghy.c`, `dinghy.fwsc`). `assets/logo.svg` in this tree is the fork's own mark — two overlapping
+circles, carrier and modulator — per the rule above that a fork uses its own logo; `assets/logo.png` remains the
+Dinghy signet and is untouched. `tests/scripts/hello.txt` and this fork's README came with the change.

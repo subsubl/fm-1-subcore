@@ -55,14 +55,14 @@ SDK_SHA256 = {
 }
 
 BOARD = "fm1"                       # fm1 (default) or smk37: BOARD env or --board
-BOARD_PREFIX = {"fm1": "FM-1_908", "smk37": "SMK-37 Pro_99"}   # identity: prefix + minor (0: a dev build)
+BOARD_PREFIX = {"fm1": "FM-1_94", "smk37": "SMK-37 Pro_99"}   # identity: prefix + minor (0: a dev build)
 BOARD_DEFS = {"fm1": [], "smk37": ["-DBOARD_SMK37=1"]}
 MODELS = {"pro": "SMK-37 Pro", "elite": "SMK-37 Elite", "mke": "MKE-P37"}   # smk37: one keyboard, three names
-DATA_FAMILY = "DINGHY"              # the SMK store's owner tag (store.h): 1..7 of A-Z 0-9. Your fork: your own
-SCREEN_NAME = "ARP WAV"                 # the update loader's screen (FM-1, ldr_screen.c): the name (one word per line) and the colour of each word (RGB565)
-SCREEN_COLOUR = 0xFBF9              # the first word: pink, #FF7DCD
+DATA_FAMILY = "TWOOP"              # the SMK store's owner tag (store.h): 1..7 of A-Z 0-9. Your fork: your own
+SCREEN_NAME = "TWO OP"                 # the update loader's screen (FM-1, ldr_screen.c): the name (one word per line) and the colour of each word (RGB565)
+SCREEN_COLOUR = 0x471A              # the first word: turquoise
 SCREEN_COLOUR2 = 0x755F             # the second word: blue, #70AAFF
-PRODUCT = "FM-1_908"                # Dinghy: 99N (OUR_LOADER in the installer wants FM-1_9NN). Your fork: pick your own
+PRODUCT = "FM-1_940"                # TWOOP: 94N (the installer's OWN_LOADER_RE wants FM-1_9NN). Your fork: pick your own
 VERSION = None                      # APP_VER for release builds
 
 
