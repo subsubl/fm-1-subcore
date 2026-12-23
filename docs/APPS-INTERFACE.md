@@ -193,3 +193,22 @@ placeholder language in README/CHANGELOG stays honest until then.
   `--check` PASS (SDK pins parsed from the purified `build.py`, 3 files), full build DONE: all seven anchors
   patched, cross-build guards green, package identity **FM-1_650** decoded independently from the package bytes,
   loader mark present, host render green (1 WAV, 3 screen PNGs), `firmware.json` emitted. Exit 0.
+
+### Identity-family decision proof (2026-12-23, branch `chore/identity-07x`)
+
+Owner picked `FM-1_07x` (above); the anchor literals were NOT touched. Proofs, all real runs:
+
+- Anchor counts identical before/after: all seven literals `grep -Fc` == 1 AND `patch_once`-equivalent
+  whole-file substring count == 1 (`tools/build.py` ×6; `firmware/src/store.h` ×1, file untouched — absent
+  from the diff). Only comments around them moved. `python3 -m py_compile tools/build.py` OK.
+- Baseline untouched: SubFM-1-sys `python3 tools/build_app.py twoop --check` against pinned
+  `subcore-v0.1` → all prerequisites PASS, exit 0; submodule still `b55d31c`; repo `git status` clean
+  before and after every step.
+- Scratch swap of this branch (`git archive` export of committed files only; never committed anywhere):
+  probe app declaring `board_prefix FM-1_07` / `product FM-1_070` over the reference engine —
+  `--check` PASS (SDK pins parsed from the swapped `build.py`, 3 files), full build DONE exit 0:
+  all seven anchors patched, cross-build guards green, log claim == bytes == expected, package
+  identity **FM-1_070** decoded independently from the bytes with an outside decoder,
+  `FELUCCA-LOADER-1` mark present, 612276 B, sha256
+  `787afe32867eadeca9e7ff9b668a140fbb9549974a9e60bcb34b8b171986bbf2`, host render green
+  (1 WAV, 4 screen PNGs); a second full rebuild reproduced the same sha256 (deterministic).
