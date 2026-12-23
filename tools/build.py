@@ -55,26 +55,26 @@ SDK_SHA256 = {
 }
 
 BOARD = "fm1"                       # fm1 (default) or smk37: BOARD env or --board
-# STANDALONE IDENTITY — owner decision 2026-12-23: the base's own family is FM-1_07x
-# (dev FM-1_070, releases FM-1_07Y). Evidence: all ten minors 070-079 verified FREE on
-# the live hub catalog (SubFM-1-sys tools/make_catalog.py --check-identities, sweep +
-# confirm runs of 2026-12-23); the SMK-37 prefixes stay (SMK-37 Pro_99x verified free).
-# The literals in this block are FROZEN overlay anchors regardless: SubFM-1-sys'
-# tools/build_app.py matches them byte-exact, values included, so repointing a default
-# here alone would drop its anchor count to zero and fail every app build loudly
-# (exit 3) rather than ship a wrong identity. The repoint lands as ONE coordinated
-# edit — this block + store.h's STORE_MAGIC line + the builder's anchor table — in the
-# same window (docs/APPS-INTERFACE.md, "Placeholder identity"). Until then, standalone
-# builds still report the placeholder family; an app may already declare FM-1_07x in
-# its own app.json (the builder patches these placeholders with the app's values).
-BOARD_PREFIX = {"fm1": "FM-1_94", "smk37": "SMK-37 Pro_99"}   # identity: prefix + minor (0: a dev build)
+# STANDALONE IDENTITY — owner-chosen family FM-1_07x per docs/APPS-INTERFACE.md
+# §decision-log (decision 2026-12-23: dev FM-1_070, releases FM-1_07Y; evidence: all
+# ten minors 070-079 verified FREE on the live hub catalog — SubFM-1-sys
+# tools/make_catalog.py --check-identities, sweep + confirm runs of 2026-12-23; the
+# SMK-37 prefixes stay, SMK-37 Pro_99x verified free). These literals remain BYTE-EXACT
+# overlay anchors: SubFM-1's tools/build_app.py patches them by exact match, values
+# included, and carries a generation table (ANCHOR_GENERATIONS) so trees pinned to
+# older tags keep building — an anchor from no known generation, or two generations
+# mixed in one tree, fails every overlay build loudly (exit 3), never silently. Any
+# future repoint is again ONE coordinated two-repo edit: the new default here + the
+# new literal appended to the builder's table, in the same window (SubFM-1
+# docs/BUILDING.md, "Anchor generations").
+BOARD_PREFIX = {"fm1": "FM-1_07", "smk37": "SMK-37 Pro_99"}   # identity: prefix + minor (0: a dev build)
 BOARD_DEFS = {"fm1": [], "smk37": ["-DBOARD_SMK37=1"]}
 MODELS = {"pro": "SMK-37 Pro", "elite": "SMK-37 Elite", "mke": "MKE-P37"}   # smk37: one keyboard, three names
 DATA_FAMILY = "TWOOP"              # PLACEHOLDER owner tag for the SMK store (store.h): 1..7 of A-Z 0-9. Your fork: your own — docs/APPS-INTERFACE.md
 SCREEN_NAME = "TWO OP"                 # PLACEHOLDER name on the update loader's screen (FM-1, ldr_screen.c: one line, in SCREEN_COLOUR). Your fork: your own
 SCREEN_COLOUR = 0x471A              # PLACEHOLDER loader colour (turquoise). Your fork: your own
 SCREEN_COLOUR2 = 0x755F             # second loader colour (blue #70AAFF): passed to the loader build; the neutral loader screen draws one colour only. Kept as an overlay anchor.
-PRODUCT = "FM-1_940"                # PLACEHOLDER dev identity, FROZEN anchor — owner picked FM-1_07x on 2026-12-23, repoint pending the coordinated builder-window edit (block above). Stays 94N meanwhile: FM-1_940/941/943 are claimed on the live catalog; the installer's FM-1_9NN resume path keys off the loader's FIXED self-name (ota-FM-1_900, firmware/loader/loader.c), not this constant — docs/APPS-INTERFACE.md
+PRODUCT = "FM-1_070"                # owner-chosen dev identity — family FM-1_07x per docs/APPS-INTERFACE.md §decision-log; FROZEN byte-exact overlay anchor (moves only inside a coordinated two-repo window with the builder's ANCHOR_GENERATIONS table). The installer's FM-1_9NN resume path keys off the loader's FIXED self-name (ota-FM-1_900, firmware/loader/loader.c), not this constant.
 VERSION = None                      # APP_VER for release builds
 
 
@@ -311,7 +311,7 @@ def mmio_check():
 def main():
     global PRODUCT, VERSION, BOARD, APP_SLOT
     ap = argparse.ArgumentParser()
-    ap.add_argument("--release", metavar="X.Y", help="release build: identity FM-1_94Y, version string X.Y")
+    ap.add_argument("--release", metavar="X.Y", help="release build: identity FM-1_07Y, version string X.Y")
     ap.add_argument("--board", choices=sorted(BOARD_PREFIX), default=None,
                     help="target board: fm1 (default) or smk37 (default: $BOARD, else fm1)")
     ap.add_argument("--model", choices=sorted(MODELS), default=None,

@@ -36,12 +36,14 @@ hub use it to tell firmwares apart: two firmwares with the same identity look li
   off halfway (they resume only the update loaders they know, `FM-1_9NN`).
 - Taken so far: `900` SLOOP, `91N` Felucca, `93N` sloopDX, `97N` zp12, `98N` (a Doom port), `99N` Dinghy, and others
   in the hub's list. There is no registry yet: look at the hub, and ask there if you are unsure.
-- **SubCore itself ships a PLACEHOLDER identity** (`FM-1_94x`, owner tag `TWOOP`, store magic `"TWOP"`): those exact
-  strings are kept byte-identical because SubFM-1-sys' overlay builder patches them, values included
-  (docs/APPS-INTERFACE.md). The owner picked the base's own family on 2026-12-23 — `FM-1_07x`, minors 070–079
-  verified FREE on the live catalog — and the repoint lands as one coordinated edit with the builder's anchor
-  table; until it does, standalone builds still report `FM-1_94x`. (`FM-1_940/941/943` are claimed on the live
-  catalog.)
+- **SubCore's own standalone identity is the owner-chosen `FM-1_07x` family** (dev `FM-1_070`; decision
+  2026-12-23, minors 070–079 verified FREE on the live catalog — the old v0.1-era `FM-1_94x` placeholders are
+  partly claimed there: `FM-1_940/941/943` belong to sloopDX/Bytemania). The repoint landed as ONE coordinated
+  two-repo edit with SubFM-1's builder, whose `ANCHOR_GENERATIONS` table serves both literal generations, so
+  trees pinned at `subcore-v0.1`/`v0.2` keep building unchanged (docs/APPS-INTERFACE.md, Decision log). A fork
+  still picks its own family in `tools/build.py` — and if it changes an anchor VALUE, that is again a
+  coordinated edit: append the new literal to the builder's generation table in the same window, or every
+  overlay build fails loudly (exit 3) by design.
 
 ## 4. Release
 
