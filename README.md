@@ -126,14 +126,17 @@ One C file (`app_audio()` + `app_main()`) laid over a **tag-pinned** SubCore is 
 are a documented contract — **[docs/APPS-INTERFACE.md](docs/APPS-INTERFACE.md)**. Read it before touching those
 constants: a SubCore refactor that moves one fails app builds loudly, by design.
 
-## Identity: placeholders until the owner picks
+## Identity: family chosen (FM-1_07x), literals still frozen
 
 Dev builds report **FM-1_940**, releases **FM-1_94Y**; on the SMK-37, **SMK-37 Pro_99Y** (`tools/build.py`). Those
 — with `DATA_FAMILY = "TWOOP"`, `SCREEN_NAME = "TWO OP"` and `store.h`'s `STORE_MAGIC 0x54574F50u` ("TWOP") — are
 PLACEHOLDERS inherited from the v0.1 era, kept byte-identical on purpose: SubFM-1-sys' overlay builder patches
-exactly those strings ([docs/APPS-INTERFACE.md](docs/APPS-INTERFACE.md)). The base's own standalone family is not
-picked yet: before publishing anything under a name, the owner must run SubFM-1-sys'
-`tools/make_catalog.py --check-identities <candidate>` — note `FM-1_940/941/943` are claimed on the live catalog.
+exactly those strings, values included ([docs/APPS-INTERFACE.md](docs/APPS-INTERFACE.md)). **Owner decision
+2026-12-23: the base's standalone family is `FM-1_07x`** — dev `FM-1_070`, releases `FM-1_07Y`; all ten minors
+070–079 verified FREE on the live catalog, SMK-37 prefixes stay. The literals stay frozen until the ONE
+coordinated edit that changes them here AND in the builder's anchor table lands in the same window — repointing
+them here alone would fail every app build loudly, by design. Until then, treat every identity string as frozen
+interface; apps that want the new family simply declare it in their own `app.json` (that already works).
 Package and binary filenames stay Dinghy's (`dinghy.c`, `dinghy.fwsc`) by contract; renaming the slot is a
 coordinated conversation with the overlay builders, not a surprise.
 
