@@ -1,0 +1,42 @@
+# SubCore WASM sim pilot — parity script: hello.txt's fixed tones + an ascending key sweep.
+# Line syntax = tests/host.c read_script() (unchanged). Generated deterministically for
+# tools/check_wasm_parity.py; the SAME file feeds the native rig and the wasm sim, so any
+# difference in the two WAVs is a parity failure, never a script difference.
+# Fixed tones (hello.txt semantics): C4+E4+G4 chord at 6000 ms, one screen shot, release.
+6000 keys 0x4880
+6800 shot
+7400 keys 0x0
+# Sweep: each of the 27 keys (bit 0 = F3 .. bit 26 = G5) alone, 40 ms apart from 7600 ms —
+# walks every voice-table entry and the glide between consecutive notes.
+7600 keys 0x1
+7640 keys 0x2
+7680 keys 0x4
+7720 keys 0x8
+7760 keys 0x10
+7800 keys 0x20
+7840 keys 0x40
+7880 keys 0x80
+7920 keys 0x100
+7960 keys 0x200
+8000 keys 0x400
+8040 keys 0x800
+8080 keys 0x1000
+8120 keys 0x2000
+8160 keys 0x4000
+8200 keys 0x8000
+8240 keys 0x10000
+8280 keys 0x20000
+8320 keys 0x40000
+8360 keys 0x80000
+8400 keys 0x100000
+8440 keys 0x200000
+8480 keys 0x400000
+8520 keys 0x800000
+8560 keys 0x1000000
+8600 keys 0x2000000
+8640 keys 0x4000000
+# Release, a panel touch (BTN_GLO twice: page open/close), end.
+8700 keys 0x0
+8800 btn 7
+9000 btn 7
+9600 end
