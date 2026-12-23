@@ -66,22 +66,25 @@ static struct {
 /* USB audio input. The I2S clock is not locked to USB (about 44,117.6 Hz against the host's 44,100):
  * the endpoint is asynchronous, so each 1 ms packet carries what the ring holds, 44 or 45 frames
  * (the 44.1 pattern) and one more or one fewer while the ring's fill drifts out of its band.
- * The render writes HALF_FRAMES (128) frames every 2.9 ms; the fill measured when a render starts is
- * the low point of that saw tooth, and is kept in UA_LO..UA_HI. A frame waits in the ring for that fill
- * plus its place in the render: 80..256 frames, ~3.8 ms on average (256-frame halves and a 96..160
- * band: ~5.8 ms). Measured under load (65 % CPU): a 64..112 band started renders at
- * 48..119 with no glitch; one render was once seen 29 frames under the floor: a packet (46) must
- * still be in hand then. */
-#define UA_N 512u                /* ring, frames (16-bit L | R << 16); a power of two */
-#define UA_PRIME 104u            /* silence ahead of the first rendered frame */
-#define UA_LO 80u                /* a render may start late: keep a packet and more in hand */
-#define UA_HI 128u
+ * The render writes HALF_FRAMES (256) frames every 5.8 ms; the fill measured when a render starts is
+ * the low point of that saw tooth, and is kept in UA_LO..UA_HI. A frame waits in the ring for that
+ * fill plus its place in the render: 176..484 frames, ~7.5 ms on average. This band is sized for those
+ * 256-frame renders. The previous 128-frame-era constants (UA_N 512, band 80..128) left too little
+ * runway: a render that ran long under load drained the ring below its floor and uac_packet padded the
+ * stream with repeats -- the fault class of zvenson/dinghy#13. UA_N 1024 with band 176..228 restores a
+ * full packet (46 frames) plus margin, and the _Static_assert below ties the band to HALF_FRAMES == 256
+ * so any future half-size change re-bands the ring deliberately. */
+#define UA_N 1024u               /* ring, frames (16-bit L | R << 16); a power of two */
+#define UA_PRIME 202u            /* silence ahead of the first rendered frame */
+#define UA_LO 176u               /* ~4.0 ms of runway: a render may start late, keep a packet in hand */
+#define UA_HI 228u
+_Static_assert(HALF_FRAMES == 256u, "the band (UA_LO..UA_HI) is set for 256-frame renders");
 #define UAC_RATE 44100u
 #if FELUCCA_UAC_48K
-/* 48 kHz: the same times in 48 kHz frames (x 160 / 147); a render of HALF_FRAMES gives 139..140 frames */
-#define UA_PRIME48 113u
-#define UA_LO48 87u
-#define UA_HI48 139u
+/* 48 kHz: the same times in 48 kHz frames (x 160 / 147); a render of HALF_FRAMES gives 278..279 frames */
+#define UA_PRIME48 220u
+#define UA_LO48 192u
+#define UA_HI48 248u
 #define UA_REND48 ((HALF_FRAMES * 160u + 146u) / 147u)
 #define UA_MAXF 49u              /* frames in the largest packet: 48 + 1 */
 _Static_assert(UA_HI48 + UA_REND48 + UA_MAXF < UA_N, "the ring holds the band, a render and a packet (48 kHz)");
