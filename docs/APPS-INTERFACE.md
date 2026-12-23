@@ -31,6 +31,34 @@ Consequences worth stating plainly:
 - `tests/host.c`'s host-mode stubs (`fm1_ticks()`, `FM1_ADC_BATT`, `fm1_adc_read()`) are kept for the same reason:
   app engines written against `subcore-v0.1` call `fm1_ticks()` and must render on the host against a newer base.
 
+## Audio-guarantee duties that travel with the engine slot (Phase 1, AUDIO-GUARANTEE-SPEC §1d/§1e)
+
+The platform owes every overlay these guarantees, and the overlay owes the platform two duties in return.
+Both are contract text, not advice -- the same standing as the anchor rules above:
+
+- **C4 -- erase waits for STOP while playing** (SLOOP3 3.4.3 doctrine). An engine that erases flash (its own
+  storage, a backup page, an update path) routes the erase through the platform's bounded silent-moment gate:
+  `BACKUP_ERASE_GATE()` (kit_backup.h binds it; default no-op keeps forks building) or, directly,
+  `ag_erase_gate_wait()` -- ~300 ms of confirmed true silence on the SERVED output (tails and releases included;
+  declare busy tails with `ag_set_tail_hook()`), bounded by `AG_SAVE_WAIT_MS`. If the bound expires the erase
+  PROCEEDS and the event is counted (`ag_dbg.forced`): a stuck engine may defer an update, never brick one.
+  Sector-at-a-time erases only. The reference engine's auto-save already routes through both gates.
+- **C5 -- parameters visible to the ISR glide or crossfade; no instantaneous swaps.** A knob stepped between
+  halves must not step the level: the master stage glides per sample (`master_gain.h`, OberVave 3.7 port),
+  voice kills fade over `AG_KILL_FADE_FRAMES` (~1.5 ms, `ag_kill_fade_step()`), algorithm/coefficient changes
+  crossfade or ramp (`ag_slew()` is the general floor-guarded step -- integer slews stall in a dead zone
+  without it). Downstream marks `TODO(audio-phase-1)` resolve against exactly this API.
+- **The shed obligation**: when the ladder raises `shed_req` (P2), take it at the top of your render
+  (`ag_shed_take(&ag_ring)`) and fade ONE voice out -- quietest releasing first, else oldest held, protecting
+  each part's lowest POLY note and MONO/LEGATO/UNISON leads. While P4 (musical stop) holds, keep taking it so
+  your fades COMPLETE. An engine that ignores `shed_req` forfeits P2's protection; the telemetry still counts.
+
+Measurement duty ([RULES.md](RULES.md)'s audio-interrupt section): `fm1_ticks()` self-measurement is a gate,
+not advice -- under half the crystal-derived half budget (2.9 ms of 5.803 ms) leaves room, because with UAC on
+TIMER5 nests `uac_service()` inside your window and you cannot see that from outside. The platform counts the
+same figures for you (`ag_dbg`: `max_us`, `late`, `cpu_q8`, ... -- [API.md](API.md#telemetry)); read them after
+any stress run before claiming headroom.
+
 ## Filenames are contract
 
 | What | Name | Who decides |

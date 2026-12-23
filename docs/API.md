@@ -164,6 +164,54 @@ static void app_audio(int32_t *out, uint32_t n)
 Pitch: a 32-bit phase that wraps is an oscillator with no division at run time: `inc = f * 2^32 / 44100`,
 `ph += inc` each frame. `dinghy.c` keeps a table for one octave and shifts it for the others.
 
+### Engine hooks: the render-ahead ring and the shed obligation (Phase 1)
+
+The platform renders your halves ahead of the DMA through a mirror ring (`firmware/src/audio_guarantee.h`)
+and declares overload behaviour through the P1-P4 ladder ([RULES.md](RULES.md#when-the-audio-path-falls-behind-the-p1-p4-ladder)).
+An engine that replaces the reference slot -- an overlay app's `app.c` -- inherits these duties with the slot:
+
+- Take `ag_shed_take(&ag_ring)` at the top of your render; when it returns 1, fade ONE voice out over
+  `AG_KILL_FADE_FRAMES` using `ag_kill_fade_step(amp_at_kill, frames_left)`. Victim choice stays yours
+  (quietest releasing first, else oldest held; protect each part's lowest POLY note and MONO/LEGATO/UNISON
+  leads). An engine that ignores `shed_req` leaves P2 without effect -- the counters still tell you.
+- Parameter-plane rule (C5): anything the ISR reads must **glide or crossfade -- never swap instantaneously**.
+  The kit's master stage glides per sample (`master_gain.h`: `master_knob_q12()` + `master_gain_apply()`,
+  ported from OberVave 3.7); `ag_slew(cur, target, shift)` is the general floor-guarded step for your own
+  planes. Engines marked `TODO(audio-phase-1)` downstream resolve against exactly this API.
+- Voice-steal hygiene: when every voice sounds and a new note arrives, park it (payload first, flag last,
+  re-check the flag across the read -- dinghy.c's protocol) instead of overwriting level-discontinuously.
+
+None of this changes the `app_audio(out, n)` contract: same signature, same zeroed Q15 buffer, same cadence.
+Host renders stay byte-invariant because the ring is device-path-only.
+
+## Telemetry
+
+The platform counts what it promises about: deadlines, load, ladder events, save-gate forcing, stack reach.
+It lives in one `ag_dbg_t` block in `.noinit` (survives resets and UBOOT entry -- a post-mortem of the crash
+you just had is the point), initialised with the `AG_DBG_MAGIC`/"AGD1" handshake: a valid magic means warm
+reset (counters kept, `boots++`), anything else means cold boot (block zeroed). Fields, all integers:
+
+| field | meaning |
+| --- | --- |
+| `halves` / `late` | halves served; deadline misses. ONE increment per late half however many instruments trip (the free-half snapshot re-check AND the TIMER4 tick delta are OR-ed) -- pending bits coalesce, so a miss can hide; imperfect by construction, documented not hidden |
+| `max_us` / `last_us` | peak render us INCLUDING nested TIMER5 work (the deadline saw everything) / last half's load us with nesting subtracted |
+| `cpu_q8` / `peak_q8` | EMA load, Q8 of the crystal-derived half budget (Felucca 15/16 shape, ~93 ms windows); peak-hold of the max instantaneous load per completed ~2 s (345-half) window |
+| `nested_ticks` | TIMER4 ticks TIMER5 spent inside the last render |
+| `gaps` | inter-render gaps that were not a whole number of halves (within ~1 ms tolerance): coalesced pendings / missed halves |
+| `fill_min` | lowest rolling on-time health since boot (the ladder's `fill`; 6 = pristine) |
+| `sheds` / `silents` / `p4` | P2 shed requests raised; P3 silence stretches entered; P4 musical-stop pulses |
+| `forced` | erase/save paths that proceeded past the gate's bound (a stuck engine defers an erase, never bricks an update) |
+| `hwm` | deepest stack reach below the boot-painted floor, words (estimate: saturates, under-counts sentinel matches; the guard bands remain the hard stop) |
+| `audio_clk` | the audio PLL CON0 as found at boot; a non-stock value means refuse-to-start fired (no ISR attached, screen said why) |
+
+Reading it on the device: the `ag_dbg` symbol's address is printed into `build/layout.json` by every build
+(`objdump -t build/dinghy.elf | grep ag_dbg` finds it too); read the 80 bytes with a debugger/probe.
+`ag_dbg_format(buf, cap, &ag_dbg)` emits integer-only `key=value` lines (bounds-checked; unit-tested) for any
+console/menu/fault hook that exists later. Phase 2's target export is the ChoralRoot-style read-clear drain
+over the existing USB transport (SysEx 73 DEBUG / 78 PEAK precedent) -- inherited pattern, not a new protocol;
+until it lands, cable-side reading is the debugger above. A lab-build span profiler (melodee-lineage guarded
+histogram, `AG_AUDIO_PROFILE=1`) is documented in the header; production builds compile it to nothing.
+
 ## MIDI
 
 USB-MIDI (class compliant) and, on the FM-1, the **TRS MIDI IN** jack (31250 baud, polled at 2 kHz: sloopDX's parser,
@@ -215,8 +263,14 @@ firmware's data or a broken save reads as "nothing saved": start from your defau
 rubbish. Give your fork its own `STORE_MAGIC` (store.h), so it never takes another Dinghy fork's data for its own.
 
 **Save when nothing sounds.** Erasing holds the interrupts off for some 50 ms a sector (a slot: four): the sound
-drops out. `dinghy.c` saves 2 s after the last change, once all voices are silent. Flash wears out after about
-100,000 erases of a sector: never save in a loop.
+drops out. Two gates now stand between a save intent and the erase. The engine's word: `dinghy.c` saves 2 s after
+the last change once all voices are silent (`quiet()`: no gate, no amplitude, no fade, no parked note). The
+platform's word: `output_silent()` -- ~300 ms of CONFIRMED true silence measured on the SERVED output, tails and
+releases included (an app can declare its tails busy through `ag_set_tail_hook()`; the reference engine's reverb-free
+voices need none). Every erase route waits inside both: auto-save, the backup page (`BACKUP_ERASE_GATE`, bounded by
+`AG_SAVE_WAIT_MS`), OTA staging, the SMK owner check. If the bound expires with sound still playing, the erase
+PROCEEDS anyway and `ag_dbg.forced` counts it -- a stuck engine may defer an update, never brick one. Sector-at-a-time
+erases only. Flash wears out after about 100,000 erases of a sector: never save in a loop.
 
 ## Memory and flash
 
