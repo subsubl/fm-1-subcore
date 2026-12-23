@@ -2,27 +2,29 @@
  * Copyright (C) 2026 zvenson (from OberVave; the Firmware Hub's look)
  * Copyright (C) 2026 illuminus5 (Skiff: the idea, a loader that draws, its 5 x 7 letters and the order of things) */
 /* The update loader's screen (loader.c; tests/ldr_screen_test.c). A unit whose install was cut off comes back to the
- * loader at every power-on and showed a black screen; now it shows the FirmWare's quiet picture and, while it writes,
- * only the percent:
- *   the night blue with three flat bars, pink, blue and violet (the same as the FirmWare's start screen, filled)
- *   while it writes: the percent in violet (the KIT's colour), nothing else; while it waits: the picture alone
- *   if the install fails: "FAILED" in the same place
- * Drawn with lcd_fill only (rectangles), with the loader's own letters (the app area may be half written: never read),
- * before USB starts (USB is polled: the panel's ~0.3 s init would leave the host's enumeration unanswered).
- * FM-1 only (the SMK-37's stays dark).
- * LDR_COLOUR: the percent's colour (RGB565). */
+ * loader at every power-on and showed a black screen; now it says what it does, in the Firmware Hub's colours:
+ *   the firmware's name, big, in its colour, a thin line under it
+ *   what happens (UPDATE MODE, WRITING, UPDATE FAILED) and what to do, white and grey
+ *   20 segments: a light running to and fro while it waits (ldr_anim), the share written while it writes, the percent
+ *   thefirmwarehub.com at the foot, in the hub's lila
+ * Drawn with the loader's own letters (the app area may be half written: never read), before USB starts (USB is
+ * polled: the panel's ~0.3 s init would leave the host's enumeration unanswered). FM-1 only (the SMK-37's stays dark).
+ * LDR_NAME / LDR_COLOUR: the firmware's name (at most 9 letters at size 4, more get smaller) and colour (RGB565). */
 #ifndef LDR_NAME
-#define LDR_NAME "ARP WAV"
+#define LDR_NAME "DINGHY"                  /* (tools/build.py: LOADER_NAME) */
 #endif
 #ifndef LDR_COLOUR
-#define LDR_COLOUR 0xFBF9u               /* pink #FF7DCD */
+#define LDR_COLOUR 0xB47Fu               /* Dinghy's lilac, #B48CFF (tools/build.py: LOADER_COLOUR) */
 #endif
-#ifndef LDR_COLOUR2
-#define LDR_COLOUR2 0x755Fu              /* blue #70AAFF */
-#endif
-#define LDR_BG 0x0844u                   /* the night blue ground, #090B20 */
-#define LDR_INK 0xEF5Eu                  /* the text, #E8E8F5 */
-#define LDR_SUB 0x8C97u                  /* the grey, #8E92B8 */
+#define LDR_BG 0x1082u                   /* the hub's background, #151213 */
+#define LDR_INK 0xEF5Cu                  /* its text, #EFE8E1 */
+#define LDR_SUB 0xA4D2u                  /* its grey, #A39A94 */
+#define LDR_DIM 0x39A6u                  /* a segment off, #3A3435 */
+#define LDR_HUB 0xAB9Du                  /* the hub's lila, #A870E8 */
+#define LDR_MIX(a, b) ((((a) >> 11) + ((b) >> 11)) / 2u << 11 | ((((a) >> 5) & 63u) + (((b) >> 5) & 63u)) / 2u << 5 | \
+                       (((a) & 31u) + ((b) & 31u)) / 2u)
+#define LDR_TAIL LDR_MIX(LDR_COLOUR, LDR_DIM)   /* the waiting light's afterglow: halfway to a segment off */
+
 /* the letters the screens use (others: a space): capitals, digits, % and the hub's address in small letters */
 static const char LDR_CH[] = "ABCDEFGHIKLMNOPRSTUVWXY0123456789%abcefhimortuw.";
 static const uint8_t LDR_FONT[sizeof LDR_CH - 1u][7] = {         /* rows, bit 4 the left dot */
@@ -52,6 +54,11 @@ static const uint8_t LDR_FONT[sizeof LDR_CH - 1u][7] = {         /* rows, bit 4 
     {0x08, 0x08, 0x1C, 0x08, 0x08, 0x09, 0x06}, {0x00, 0x00, 0x11, 0x11, 0x11, 0x13, 0x0D},   /* t u */
     {0x00, 0x00, 0x11, 0x11, 0x15, 0x15, 0x0A}, {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C},   /* w . */
 };
+#define LDR_SEGS 20u                     /* the segments: 9 px and a 2 px gap, 218 px, centred */
+#define LDR_SEG_W 9u
+#define LDR_SEG_X 11u
+#define LDR_SEG_Y 150u
+#define LDR_SEG_H 10u
 
 static uint32_t ldr_missing;                        /* letters drawn as gaps: 0 (ldr_screen_test) */
 static uint32_t ldr_len(const char *t)
@@ -84,71 +91,23 @@ static void ldr_text(uint32_t y, uint32_t s, uint16_t c, const char *t)   /* cen
             }
     }
 }
-
-/* ---- the picture: 240 x 240, the night blue and three flat bars (the same as the start screen of the FirmWare) ---- */
-#define LDR_RGB(r, g, b) ((uint16_t)((((r) & 0xF8u) << 8) | (((g) & 0xFCu) << 3) | ((b) >> 3)))
-static uint32_t ldr_cx0, ldr_cy0 = 0, ldr_cx1 = 240u, ldr_cy1 = 240u;     /* the clip: a part of the picture can be redrawn */
-static void ldr_fc(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)   /* a fill, cut to the clip */
+static void ldr_seg(uint32_t i, uint16_t c)
 {
-    int32_t x1 = x + w, y1 = y + h;
-    if (x < (int32_t)ldr_cx0) x = (int32_t)ldr_cx0;
-    if (y < (int32_t)ldr_cy0) y = (int32_t)ldr_cy0;
-    if (x1 > (int32_t)ldr_cx1) x1 = (int32_t)ldr_cx1;
-    if (y1 > (int32_t)ldr_cy1) y1 = (int32_t)ldr_cy1;
-    if (x1 > x && y1 > y)
-        lcd_fill((uint32_t)x, (uint32_t)y, (uint32_t)(x1 - x), (uint32_t)(y1 - y), c);
+    lcd_fill(LDR_SEG_X + i * (LDR_SEG_W + 2u), LDR_SEG_Y, LDR_SEG_W, LDR_SEG_H, c);
 }
-static void ldr_paint(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1)   /* the whole picture, or a rectangle of it */
+static void ldr_say(const char *what, const char *sub)   /* the status and what to do */
 {
-    ldr_cx0 = x0; ldr_cy0 = y0; ldr_cx1 = x1; ldr_cy1 = y1;
-    ldr_fc(0, 0, 240, 240, LDR_BG);
-    ldr_fc(24, 85, 192, 8, LDR_RGB(0xFF, 0x28, 0xBE));                  /* pink: the ARP */
-    ldr_fc(24, 126, 192, 8, LDR_RGB(0x28, 0xC8, 0xFF));                 /* blue: the WAV */
-    ldr_fc(24, 167, 192, 8, LDR_RGB(0xA0, 0x32, 0xFF));                 /* violet: the KIT */
-    ldr_cx0 = 0; ldr_cy0 = 0; ldr_cx1 = 240u; ldr_cy1 = 240u;
+    lcd_fill(0, 92, 240, 46, LDR_BG);
+    ldr_text(94, 2, LDR_INK, what);
+    ldr_text(122, 1, LDR_SUB, sub);
 }
-
-static uint32_t ldr_lit;                            /* the percent written */
-static uint32_t ldr_pct = 0xFFFFu;                  /* the percent on the screen */
-static uint8_t ldr_writing;                         /* a write is on */
-static uint8_t ldr_idle = 1;                        /* waiting (not after a write, nor a failure) */
-static uint32_t ldr_pos, ldr_next;                  /* (kept for the callers: the picture has no moving light) */
-#define LDR_BX0 40u                                 /* the band of the percent / FAILED: redrawn from the picture each time */
-#define LDR_BX1 200u
-#define LDR_BY0 188u
-#define LDR_BY1 224u
-static void ldr_band(const char *t)
+static void ldr_percent(uint32_t p)                  /* "57%" under the segments; 0xFFFF: none */
 {
-    ldr_paint(LDR_BX0, LDR_BY0, LDR_BX1, LDR_BY1);
-    if (t)
-        ldr_text(196, 3, LDR_RGB(0xA0, 0x32, 0xFF), t);   /* the percent in the KIT's violet */
-}
-static void ldr_screen(void)
-{
-    lcd_init();                                     /* (the panel cleared, on) */
-    ldr_paint(0, 0, 240u, 240u);
-    lcd_sync();
-}
-static void ldr_anim(uint32_t ms)                   /* (the picture is still while it waits) */
-{
-    (void)ms; (void)ldr_pos; (void)ldr_next; (void)ldr_idle;
-}
-static void ldr_bar(uint32_t done, uint32_t total)
-{
-    uint32_t p = done * 100u / total;               /* (the app area * 100: below 2^32) */
     char t[5];
     uint32_t n = 0;
+    lcd_fill(0, 170, 240, 22, LDR_BG);
     if (p > 100u)
-        p = 100u;
-    if (!ldr_writing || p < ldr_lit) {              /* a write starts (again) */
-        ldr_idle = 0;
-        ldr_writing = 1;
-        ldr_pct = 0xFFFFu;
-    }
-    ldr_lit = p;
-    if (p == ldr_pct)                               /* (the number only when it changes: few fills) */
         return;
-    ldr_pct = p;
     if (p >= 100u)
         t[n++] = '1';
     if (p >= 10u)
@@ -156,14 +115,69 @@ static void ldr_bar(uint32_t done, uint32_t total)
     t[n++] = (char)('0' + p % 10u);
     t[n++] = '%';
     t[n] = 0;
-    ldr_band(t);
+    ldr_text(170, 3, LDR_INK, t);
+}
+
+static uint32_t ldr_lit;                            /* segments lit for the write */
+static uint32_t ldr_pct = 0xFFFFu;                  /* the percent on the screen */
+static uint8_t ldr_writing;                         /* WRITING is on the screen */
+static uint8_t ldr_idle = 1;                        /* the waiting light runs (not after a write, nor a failure) */
+static uint32_t ldr_pos, ldr_next;                  /* the waiting light: its segment (0..37, to and fro), its next move */
+static void ldr_screen(void)
+{
+    uint32_t i, s = ldr_len(LDR_NAME) <= 9u ? 4u : ldr_len(LDR_NAME) <= 12u ? 3u : 2u;
+    lcd_init();                                     /* (the panel cleared, on) */
+    lcd_fill(0, 0, 240, 240, LDR_BG);
+    ldr_text(48u - 7u * s / 2u, s, LDR_COLOUR, LDR_NAME);
+    lcd_fill(60, 76, 120, 2, LDR_COLOUR);
+    ldr_say("UPDATE MODE", "WAITING FOR THE INSTALL");
+    for (i = 0; i < LDR_SEGS; i++)
+        ldr_seg(i, LDR_DIM);
+    ldr_text(222, 1, LDR_HUB, "thefirmwarehub.com");
+    lcd_sync();
+}
+static uint32_t ldr_at(uint32_t pos) { return pos < LDR_SEGS ? pos : 2u * LDR_SEGS - 2u - pos; }   /* to and fro */
+static void ldr_anim(uint32_t ms)                   /* while it waits: a light runs to and fro, its afterglow behind */
+{
+    uint32_t n = 2u * LDR_SEGS - 2u;
+    if (!ldr_idle || (int32_t)(ms - ldr_next) < 0)
+        return;
+    ldr_next = ms + 60u;                            /* (a step every 60 ms: across in 1.2 s) */
+    ldr_seg(ldr_at((ldr_pos + n - 1u) % n), LDR_DIM);    /* the old afterglow goes out */
+    ldr_seg(ldr_at(ldr_pos), LDR_TAIL);                  /* the light becomes the afterglow */
+    ldr_pos = (ldr_pos + 1u) % n;
+    ldr_seg(ldr_at(ldr_pos), LDR_COLOUR);
+    lcd_sync();
+}
+static void ldr_bar(uint32_t done, uint32_t total)
+{
+    uint32_t n = done * LDR_SEGS / total, i;         /* (the app area: below 2^32 / 20) */
+    uint32_t p = done * 100u / total;               /* (the app area * 100: below 2^32) */
+    if (!ldr_writing || n < ldr_lit) {              /* a write starts (again) */
+        ldr_idle = 0;
+        ldr_say("WRITING", "DO NOT SWITCH OFF");
+        for (i = 0; i < LDR_SEGS; i++)
+            ldr_seg(i, LDR_DIM);
+        ldr_lit = 0;
+        ldr_writing = 1;
+        ldr_percent(ldr_pct = 0);
+    }
+    for (; ldr_lit < n && ldr_lit < LDR_SEGS; ldr_lit++)
+        ldr_seg(ldr_lit, LDR_COLOUR);
+    if (p > 100u)
+        p = 100u;
+    if (p != ldr_pct)                               /* (the number only when it changes: few fills) */
+        ldr_percent(ldr_pct = p);
     lcd_sync();
 }
 static void ldr_failed(void)                        /* a session that wrote nothing or stopped: the way out */
 {
-    ldr_band("FAILED");
+    uint32_t i;
+    ldr_say("UPDATE FAILED", "INSTALL AGAIN");
+    for (i = 0; i < LDR_SEGS; i++)
+        ldr_seg(i, LDR_DIM);
+    ldr_percent(ldr_pct = 0xFFFFu);
     lcd_sync();
-    ldr_pct = 0xFFFFu;
     ldr_writing = 0;
     ldr_idle = 0;
 }
