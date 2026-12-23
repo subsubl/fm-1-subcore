@@ -1,0 +1,242 @@
+{
+ "fm1": {
+  "pro": {
+   "board": "fm1",
+   "info": {
+    "image_bytes": 66348,
+    "text": [
+     61920,
+     33554720,
+     "TEXT DATA"
+    ]
+   },
+   "model": "pro",
+   "sections": {
+    ".audio_text": [
+     1460,
+     29363052,
+     "TEXT DATA"
+    ],
+    ".bss": [
+     36352,
+     29392960,
+     "BSS"
+    ],
+    ".data": [
+     44,
+     29392896,
+     "DATA"
+    ],
+    ".noinit": [
+     156,
+     29868032,
+     "BSS"
+    ],
+    ".pool": [
+     43008,
+     29491200,
+     "BSS"
+    ],
+    ".ram_text": [
+     2924,
+     29360128,
+     "TEXT DATA"
+    ]
+   },
+   "symbols": {
+    "_at_end": 29364512,
+    "_at_start": 29363052,
+    "_bss_end": 29429312,
+    "_data_start": 29392896,
+    "_pool_end": 29534208,
+    "_pool_start": 29491200,
+    "_rt_end": 29363052,
+    "_rt_start": 29360128,
+    "_sstack_top": 29868032,
+    "_ustack_lo": 29835520,
+    "app_audio": 29364088,
+    "fm1_alnk0_irq": 33564350,
+    "sine": 29363884
+   }
+  }
+ },
+ "smk37": {
+  "elite": {
+   "board": "smk37",
+   "info": {
+    "image_bytes": 66504,
+    "text": [
+     61840,
+     33554720,
+     "TEXT DATA"
+    ]
+   },
+   "model": "elite",
+   "sections": {
+    ".audio_text": [
+     1500,
+     29363236,
+     "TEXT DATA"
+    ],
+    ".bss": [
+     38624,
+     29392960,
+     "BSS"
+    ],
+    ".data": [
+     56,
+     29392896,
+     "DATA"
+    ],
+    ".noinit": [
+     156,
+     29868032,
+     "BSS"
+    ],
+    ".pool": [
+     43008,
+     29491200,
+     "BSS"
+    ],
+    ".ram_text": [
+     3108,
+     29360128,
+     "TEXT DATA"
+    ]
+   },
+   "symbols": {
+    "_at_end": 29364736,
+    "_at_start": 29363236,
+    "_bss_end": 29431584,
+    "_data_start": 29392896,
+    "_pool_end": 29534208,
+    "_pool_start": 29491200,
+    "_rt_end": 29363236,
+    "_rt_start": 29360128,
+    "_sstack_top": 29868032,
+    "_ustack_lo": 29835520,
+    "app_audio": 29364276,
+    "fm1_alnk0_irq": 33565028,
+    "sine": 29364072
+   }
+  },
+  "mke": {
+   "board": "smk37",
+   "info": {
+    "image_bytes": 66492,
+    "text": [
+     61828,
+     33554720,
+     "TEXT DATA"
+    ]
+   },
+   "model": "mke",
+   "sections": {
+    ".audio_text": [
+     1500,
+     29363236,
+     "TEXT DATA"
+    ],
+    ".bss": [
+     38624,
+     29392960,
+     "BSS"
+    ],
+    ".data": [
+     56,
+     29392896,
+     "DATA"
+    ],
+    ".noinit": [
+     156,
+     29868032,
+     "BSS"
+    ],
+    ".pool": [
+     43008,
+     29491200,
+     "BSS"
+    ],
+    ".ram_text": [
+     3108,
+     29360128,
+     "TEXT DATA"
+    ]
+   },
+   "symbols": {
+    "_at_end": 29364736,
+    "_at_start": 29363236,
+    "_bss_end": 29431584,
+    "_data_start": 29392896,
+    "_pool_end": 29534208,
+    "_pool_start": 29491200,
+    "_rt_end": 29363236,
+    "_rt_start": 29360128,
+    "_sstack_top": 29868032,
+    "_ustack_lo": 29835520,
+    "app_audio": 29364276,
+    "fm1_alnk0_irq": 33565028,
+    "sine": 29364072
+   }
+  },
+  "pro": {
+   "board": "smk37",
+   "info": {
+    "image_bytes": 66500,
+    "text": [
+     61836,
+     33554720,
+     "TEXT DATA"
+    ]
+   },
+   "model": "pro",
+   "sections": {
+    ".audio_text": [
+     1500,
+     29363236,
+     "TEXT DATA"
+    ],
+    ".bss": [
+     38624,
+     29392960,
+     "BSS"
+    ],
+    ".data": [
+     56,
+     29392896,
+     "DATA"
+    ],
+    ".noinit": [
+     156,
+     29868032,
+     "BSS"
+    ],
+    ".pool": [
+     43008,
+     29491200,
+     "BSS"
+    ],
+    ".ram_text": [
+     3108,
+     29360128,
+     "TEXT DATA"
+    ]
+   },
+   "symbols": {
+    "_at_end": 29364736,
+    "_at_start": 29363236,
+    "_bss_end": 29431584,
+    "_data_start": 29392896,
+    "_pool_end": 29534208,
+    "_pool_start": 29491200,
+    "_rt_end": 29363236,
+    "_rt_start": 29360128,
+    "_sstack_top": 29868032,
+    "_ustack_lo": 29835520,
+    "app_audio": 29364276,
+    "fm1_alnk0_irq": 33565028,
+    "sine": 29364072
+   }
+  }
+ }
+}

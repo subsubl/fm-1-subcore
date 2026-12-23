@@ -1,0 +1,43 @@
+# firmware/audio_residency.list -- Audio Guarantee Phase-1 SRAM-residency list (owner Q1=(a),
+# AUDIO-GUARANTEE-SPEC.md §5 decision log 2026-12-23: an initial ~32 KB cap, build-enforced;
+# the FINAL list waits for EXP-1 bench data, spec §2 Phase 1f).
+#
+# One function name per line; '#' comments and blank lines ignored. tools/build.py enforces at
+# every device build: (1) the list is not empty, (2) every name resolves to a symbol whose
+# address lies inside .audio_text (a listed function whose AG_RESIDENT mark was removed, or a
+# name that no longer exists, fails the build loudly -- the stale-list check), (3) no listed
+# function calls into XIP or chip ROM (melodee-style rejection: resident code must be able to
+# run while the flash is busy), and (4) .audio_text stays within the 32 KiB carve.
+#
+# Placement mechanism: a function marked AG_RESIDENT (firmware/src/ag_resident.h; the mark is
+# inert in host builds) is compiled into section .audio_text, which firmware/app.ld places in
+# the SRAM window after .ram_text. This list is the CONTRACT; the marks are the mechanism.
+#
+# Provisional contents = the engine hot path only (render loop, mix, master-plane consumers,
+# transport tick, parameter-plane readers, phase-step helper) plus the two core helpers the
+# engine calls per rendered frame (shed handshake, kill-fade) and this engine's shed-victim
+# picker. The audio ISR body itself (fm1_alnk0_irq) is NOT listed: it calls into usb.c (XIP)
+# by design until EXP-1 data says otherwise. Other static-inline helpers (ag_visit_end & kin)
+# execute wherever their caller lands; forcing them resident is an EXP-1 decision, not a
+# Phase-1 guess. The master stage (master_gain_apply) likewise stays XIP in Phase 1: it is
+# called once per half from the (XIP) ISR, so residency buys nothing until the ISR itself is
+# promoted -- EXP-1 decides. The SEMI/INC_C9 tables stay XIP .rodata in Phase 1 (data refs,
+# not control flow); promoting TABLES is an EXP-1 decision too.
+# Enforcement is two-directional: every listed name must resolve into .audio_text, and every
+# AG_RESIDENT-marked symbol must appear here (set equality, checked by tools/build.py).
+app_audio
+sine
+ag_inc_scale
+app_tick
+dinghy_shed_one
+clock_audio
+clk_block
+clk_measure
+clk_latch
+clk_clamp
+clock_quarter
+bend_q12
+pitch_q16
+midi_vol_q15
+ag_shed_take
+ag_kill_fade_step
