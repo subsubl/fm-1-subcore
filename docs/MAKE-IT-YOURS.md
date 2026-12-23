@@ -37,9 +37,11 @@ hub use it to tell firmwares apart: two firmwares with the same identity look li
 - Taken so far: `900` SLOOP, `91N` Felucca, `93N` sloopDX, `97N` zp12, `98N` (a Doom port), `99N` Dinghy, and others
   in the hub's list. There is no registry yet: look at the hub, and ask there if you are unsure.
 - **SubCore itself ships a PLACEHOLDER identity** (`FM-1_94x`, owner tag `TWOOP`, store magic `"TWOP"`): those exact
-  strings are kept byte-identical because SubFM-1-sys' overlay builder patches them (docs/APPS-INTERFACE.md). The
-  base's own family is the owner's to pick — run SubFM-1-sys' `tools/make_catalog.py --check-identities` before
-  publishing; `FM-1_940/941/943` are claimed on the live catalog.
+  strings are kept byte-identical because SubFM-1-sys' overlay builder patches them, values included
+  (docs/APPS-INTERFACE.md). The owner picked the base's own family on 2026-12-23 — `FM-1_07x`, minors 070–079
+  verified FREE on the live catalog — and the repoint lands as one coordinated edit with the builder's anchor
+  table; until it does, standalone builds still report `FM-1_94x`. (`FM-1_940/941/943` are claimed on the live
+  catalog.)
 
 ## 4. Release
 

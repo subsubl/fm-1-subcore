@@ -95,7 +95,7 @@ Release identity rule (builder-side, mirrors `build.py`): dev builds report `<bo
 reports `<board_prefix><minor-digit>` (one digit of room per minor). The base's placeholder prefixes make dev
 `FM-1_940` / `SMK-37 Pro_990`; an app pins its own family there (SubFM-1's `twoop` already declares `FM-1_65x`
 sys-side, so the base's placeholders do not affect it — they matter for standalone SubCore builds and for apps that
-inherit them until the owner picks the base's own family).
+inherit them until the coordinated repoint lands; the owner chose `FM-1_07x` on 2026-12-23, see below).
 
 ## SDK pins (parseable, verified, never fetched)
 
@@ -144,15 +144,44 @@ newer base is a deliberate, coordinated act:
 
 Tags are never force-moved; `subcore-v0.1` (= commit `b55d31c`) and `subcore-v0.2` are both permanent anchors.
 
-## Placeholder identity — the owner's open item
+## Placeholder identity — family chosen 2026-12-23 (`FM-1_07x`), repoint pending the coordinated window
 
-The seven anchor values above are **placeholders inherited from the v0.1 instrument era** (`FM-1_94x` family,
-owner tag `TWOOP`, screen name `"TWO OP"`, store magic `"TWOP"`). They are kept byte-identical because the builder
-patches exactly those strings. The base's own standalone family/name is deliberately NOT chosen yet: before any
-publish under a name, the owner must run `SubFM-1-sys`'s `tools/make_catalog.py --check-identities <candidate>` —
-note `FM-1_940/941/943` are claimed on the live Firmware Hub catalog. When a family is chosen, the change lands as
-ONE coordinated edit: the six `tools/build.py` literals + `store.h`'s `STORE_MAGIC` line here, and the builder's
-anchor table there, in the same window. Until then, treat every identity string as frozen interface.
+The seven anchor values above are **placeholders inherited from the v0.1 instrument era**
+(`FM-1_94x` family, owner tag `TWOOP`, screen name `"TWO OP"`, store magic `"TWOP"`).
+**Owner decision 2026-12-23: the base's standalone USB identity family is `FM-1_07x`** —
+dev `FM-1_070`, releases `FM-1_07Y`. All ten minors 070–079 were verified FREE on the
+live Firmware Hub catalog (SubFM-1-sys `tools/make_catalog.py --check-identities`; sweep
+and confirm runs of 2026-12-23), where the old `FM-1_94x` block is partly taken
+(940/941/943 claimed by sloopDX/Bytemania). The SMK-37 prefixes stay: `SMK-37 Pro_99x`
+verified free as well.
+
+The anchor LITERALS nevertheless stay byte-frozen in this tree, because the builder's
+`patch_once()` matches them byte-exact — **values included** — and offers no override
+path that makes the defaults irrelevant to anchor discovery. Repointing the `BOARD_PREFIX`
+fm1 value or `PRODUCT` here alone would drop those anchors' match count to zero and fail
+EVERY overlay build loudly (exit 3): the documented "fails loud, never silent" behaviour,
+but it would break the hub until the builder follows. So the repoint lands as ONE
+coordinated edit, exactly per rule 1 above: the six `tools/build.py` literals + `store.h`'s
+`STORE_MAGIC` line here, and the builder's anchor table in SubFM-1-sys'
+`tools/build_app.py`, in the same window. Until that window: standalone builds still
+report `FM-1_940` / `FM-1_94Y`, and every identity string remains frozen interface.
+
+Two things are already true today, though:
+
+- An app may declare the chosen family in its own `app.json` right away — the builder
+  patches the placeholders with the app's values, so a probe app pinning board_prefix
+  `FM-1_07` / product `FM-1_070` builds and decodes cleanly against this tree (proved
+  2026-12-23 by scratch swap against branch `chore/identity-07x`: full prerequisite
+  check PASS, complete build DONE, package identity `FM-1_070` decoded independently
+  from the package bytes).
+- The installer's resume path is unaffected by the app family: `fm1_install.py`'s
+  `OWN_LOADER_RE` matches update-loader NAMES (`ota-FM-1_9NN`), and the loader's
+  self-name is fixed at `ota-FM-1_900` in `firmware/loader/loader.c` independently of
+  `PRODUCT`. Choosing `FM-1_07x` does not strand cut-off installs.
+
+Before any first standalone RELEASE under the new name: re-run the catalog check (the hub
+moves), land the coordinated edit with the builder, and only then publish — the
+placeholder language in README/CHANGELOG stays honest until then.
 
 ## Compatibility proof record (2026-12-23, v0.2 tree)
 

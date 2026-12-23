@@ -2,10 +2,23 @@
 
 Every SubCore release. The packages and their build attestations are on the
 [releases page](https://github.com/subsubl/fm-1-subcore/releases) when they are published; the Firmware Hub
-installs them ([thefirmwarehub.com](https://thefirmwarehub.com)). Identity: the PLACEHOLDER family FM-1_94Y
-(SMK-37 Pro_99Y) for release 0.Y — the base's own family awaits the owner's pick via SubFM-1-sys'
-`tools/make_catalog.py --check-identities` ([docs/APPS-INTERFACE.md](docs/APPS-INTERFACE.md); `FM-1_940/941/943`
-are claimed on the live catalog). Tags follow `subcore-vX.Y`; apps pin those tags, never branches.
+installs them ([thefirmwarehub.com](https://thefirmwarehub.com)). Identity: packages still carry the PLACEHOLDER
+family FM-1_94Y (SMK-37 Pro_99Y) for release 0.Y — the base's own family was CHOSEN 2026-12-23 (`FM-1_07x`; all
+minors 070–079 verified FREE on the live catalog) and its repoint lands with the coordinated builder-window edit
+([docs/APPS-INTERFACE.md](docs/APPS-INTERFACE.md); `FM-1_940/941/943` are claimed on the live catalog). Tags
+follow `subcore-vX.Y`; apps pin those tags, never branches.
+
+## Unreleased
+
+- **Standalone identities repointed to FM-1_07x family per owner decision 2026-12-23** — the decision is recorded
+  and the docs updated; the anchor literals themselves stay BYTE-FROZEN until the ONE coordinated edit that
+  changes them here and in SubFM-1-sys' `tools/build_app.py` anchor table lands in the same window (the builder
+  matches them byte-exact, values included — repointing here alone would fail every app build loudly, by design).
+  Until that window: standalone packages still report the placeholder `FM-1_94x`, and apps wanting the new family
+  simply declare it in their `app.json` (proved by scratch swap against this branch: full check PASS, package
+  identity `FM-1_070` decoded from the bytes). Family evidence: `SubFM-1-sys
+  tools/make_catalog.py --check-identities`, minors 070–079 all FREE; SMK-37 prefixes unchanged (`SMK-37 Pro_99x`
+  verified free).
 
 ## 0.2 – 2026-12-23
 

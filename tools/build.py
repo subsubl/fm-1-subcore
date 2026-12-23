@@ -55,6 +55,18 @@ SDK_SHA256 = {
 }
 
 BOARD = "fm1"                       # fm1 (default) or smk37: BOARD env or --board
+# STANDALONE IDENTITY — owner decision 2026-12-23: the base's own family is FM-1_07x
+# (dev FM-1_070, releases FM-1_07Y). Evidence: all ten minors 070-079 verified FREE on
+# the live hub catalog (SubFM-1-sys tools/make_catalog.py --check-identities, sweep +
+# confirm runs of 2026-12-23); the SMK-37 prefixes stay (SMK-37 Pro_99x verified free).
+# The literals in this block are FROZEN overlay anchors regardless: SubFM-1-sys'
+# tools/build_app.py matches them byte-exact, values included, so repointing a default
+# here alone would drop its anchor count to zero and fail every app build loudly
+# (exit 3) rather than ship a wrong identity. The repoint lands as ONE coordinated
+# edit — this block + store.h's STORE_MAGIC line + the builder's anchor table — in the
+# same window (docs/APPS-INTERFACE.md, "Placeholder identity"). Until then, standalone
+# builds still report the placeholder family; an app may already declare FM-1_07x in
+# its own app.json (the builder patches these placeholders with the app's values).
 BOARD_PREFIX = {"fm1": "FM-1_94", "smk37": "SMK-37 Pro_99"}   # identity: prefix + minor (0: a dev build)
 BOARD_DEFS = {"fm1": [], "smk37": ["-DBOARD_SMK37=1"]}
 MODELS = {"pro": "SMK-37 Pro", "elite": "SMK-37 Elite", "mke": "MKE-P37"}   # smk37: one keyboard, three names
@@ -62,7 +74,7 @@ DATA_FAMILY = "TWOOP"              # PLACEHOLDER owner tag for the SMK store (st
 SCREEN_NAME = "TWO OP"                 # PLACEHOLDER name on the update loader's screen (FM-1, ldr_screen.c: one line, in SCREEN_COLOUR). Your fork: your own
 SCREEN_COLOUR = 0x471A              # PLACEHOLDER loader colour (turquoise). Your fork: your own
 SCREEN_COLOUR2 = 0x755F             # second loader colour (blue #70AAFF): passed to the loader build; the neutral loader screen draws one colour only. Kept as an overlay anchor.
-PRODUCT = "FM-1_940"                # PLACEHOLDER dev identity: 94N (the installer's OWN_LOADER_RE wants FM-1_9NN). The base's own family awaits the owner: run SubFM-1-sys tools/make_catalog.py --check-identities before publishing (FM-1_940/941/943 are claimed on the live catalog) — docs/APPS-INTERFACE.md
+PRODUCT = "FM-1_940"                # PLACEHOLDER dev identity, FROZEN anchor — owner picked FM-1_07x on 2026-12-23, repoint pending the coordinated builder-window edit (block above). Stays 94N meanwhile: FM-1_940/941/943 are claimed on the live catalog; the installer's FM-1_9NN resume path keys off the loader's FIXED self-name (ota-FM-1_900, firmware/loader/loader.c), not this constant — docs/APPS-INTERFACE.md
 VERSION = None                      # APP_VER for release builds
 
 
