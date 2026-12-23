@@ -225,3 +225,37 @@ Owner picked `FM-1_07x` (above); the anchor literals were NOT touched. Proofs, a
   `FELUCCA-LOADER-1` mark present, 612276 B, sha256
   `787afe32867eadeca9e7ff9b668a140fbb9549974a9e60bcb34b8b171986bbf2`, host render green
   (1 WAV, 4 screen PNGs); a second full rebuild reproduced the same sha256 (deterministic).
+### Lockstep repoint proof record (2026-12-23, branch `chore/identity-live-07x` × SubFM-1 `feat/anchor-generations`)
+
+The coordinated edit, proven with real builds in fresh scratch roots (cores materialised by
+`git archive`; source working copies never touched — SubFM-1's `firmware/subcore` gitlink stayed
+`b55d31c`, `git status` clean before and after). Builder = SubFM-1 branch `feat/anchor-generations`
+(`ANCHOR_GENERATIONS` detection table); decoder = a standalone implementation of the marker scheme,
+cross-checked against the builder's own `decode_identity()`.
+
+- **Anchor census (pre-build):** `subcore-v0.1`/`v0.2` trees carry the gen-0 literals ×1 each and
+  gen-1 ×0; this branch carries gen-1 ×1 each and gen-0 ×0; `store.h`'s `STORE_MAGIC` ×1 in all
+  three (file untouched by the repoint).
+- **LEGACY path (backward compatibility):** `subcore-v0.1` + `apps/twoop` (declares `FM-1_65x`)
+  through the new builder — detected generation `subcore-v0.1..v0.2 placeholder family FM-1_94x`;
+  build DONE exit 0; identity **FM-1_650** decoded from the package bytes; 611892 B; sha256
+  `a4ac7a71ec0c169ee40249325b2a9a5efcb3e7153ff75ba3728e313d95136eeb` — **byte-identical to the
+  historical `twoop.fwsc` attestation recorded in SubFM-1 `docs/BUILDING.md`**; an immediate
+  rebuild reproduced the same sha256 (deterministic). Same run against `subcore-v0.2`: DONE,
+  identity FM-1_650, 612276 B, sha256 `bb4cf37208e3b86e746d81927859b1c5417e3cea74bb39d32b2e67c43486db09`.
+- **MODERN path (the repoint itself):** this branch + probe app `id07x` (declares board_prefix
+  `FM-1_07` / product `FM-1_070`) — detected generation `subcore-v0.3+ owner-chosen family
+  FM-1_07x`; build DONE exit 0; identity **FM-1_070** decoded from the package bytes with the
+  standalone decoder; `FELUCCA-LOADER-1` mark present; 612276 B; sha256
+  `787afe32867eadeca9e7ff9b668a140fbb9549974a9e60bcb34b8b171986bbf2` — **byte-identical to the
+  pre-repoint probe artifact recorded above** (the repoint changed no build input the probe
+  overrode); rebuild reproduced the same sha256 (deterministic).
+- **Generation-independence cross-check:** this branch + `apps/twoop` — gen-1 literals detected,
+  substituted with the app's OWN `app.json` values, identity **FM-1_650**, sha256 `bb4cf372…` ==
+  the `subcore-v0.2`-tree result: app-built packages do not depend on which generation the tree
+  carries, exactly as contracted.
+- **Fail-closed negatives (real builder runs, exit 3 each):** a garbage literal
+  (`PRODUCT = "FM-1_ZZZ"`) and a half-repointed tree (gen-0 prefix + gen-1 product) both failed
+  with per-generation mismatch reports naming the offending anchors — unknown/mixed literals are
+  never silently accepted. Unit suite (SubFM-1 `tests/`, 35 tests incl. 15 new anchor-generation
+  cases on hand-made fixtures under `tests/fixtures/anchor_generations/`): all green.
