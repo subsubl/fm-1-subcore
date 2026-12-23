@@ -5,6 +5,10 @@ SubCore is free software under the GNU General Public License, version 3 only (`
 complete source under the same licence too. SubCore stands in Dinghy's place as this line's base —
 Felucca → SLOOP → OberVave → Dinghy → SubCore — and every piece below is attributed to its makers.
 
+No closed-source code is accepted into any SubFM tree; closed-source behaviors are rewritten
+originally from observation, credited to open precedents. (Owner policy, 2026-12-23 — the family
+gratitude ledger lives in SubFM-1's `docs/CREDITS.md`.)
+
 ## Who made what
 
 | | |
