@@ -8,7 +8,24 @@ on the live catalog; repoint landed as ONE coordinated two-repo edit with SubFM-
 literal generations ([docs/APPS-INTERFACE.md](docs/APPS-INTERFACE.md), Decision log). Tags follow `subcore-vX.Y`;
 apps pin those tags, never branches.
 
-## Unreleased
+## 0.4 – 2026-12-23
+
+- **Audio guarantee spine:** **Audio guarantee spine (Phase 1 of the audio-guarantee program):** the platform now renders ahead of the DMA through a mirror ring inside `platform.c` — the `app_audio(out, n)` contract is untouched and host renders stay byte-identical — and declares its overload behaviour as policy P1–P4: thin one voice with a ~1.5 ms fade under low health, then silence-while-free with a faded ≥2 ms re-entry, then a musical stop; raw repeat and raw drop of old audio are excluded by construction. Deadline telemetry (`late`, `max_us`, `cpu_q8` + ring/gap/stack fields, Felucca `felucca_dbg` shape) lives in `.noinit` and survives resets for post-mortem; a lab-only span profiler (melodee lineage) sits behind `AG_AUDIO_PROFILE`, off in production. Every erase/save path now waits for a tail-aware ~300 ms true-silence moment (bounded — a stuck engine defers an update, never bricks one), and the master level glides per sample (OberVave 3.7 lineage) with a floor-guarded slew + voice-kill fade utility for apps. New build-time guarantees: a 32 KiB SRAM `.audio_text` carve (owner decision Q1=(a)) holding the engine hot path, enforced from `firmware/audio_residency.list` (16 functions, provisional pending bench data) with loud failures on stale lists, lost marks and XIP calls from resident code; mul64-erratum audit, pool/headroom check and a layout canary (JIANT 0.9.10 lesson) gate every build. Host-proven: 32 new unit checks incl. a 600-visit forced-overrun injection matched against an independently derived ladder model; deterministic double-build; anchors and `store.h` untouched. Device numbers await the EXP-1 bench checklist (Phase 3); none are claimed here.
+
+## 0.3.1 – 2026-12-23
+
+- **UAC ring fix (backport of [zvenson/dinghy#13](https://github.com/zvenson/dinghy/issues/13), tested
+  there, unmerged upstream):** the USB-audio ring band was sized for 128-frame renders while the platform
+  renders 256 — recordings over USB carried ~1.7 % repeat frames under load (dinghy#13, independently
+  reproduced in S1Vave). Ring resized (`UA_N` 512→1024) and re-banded (44.1 kHz 80..128 → 176..228;
+  48 kHz 87..139 → 192..248) with a `_Static_assert` coupling the band to `HALF_FRAMES == 256` so any
+  future half-size change must re-band deliberately. Cost: +2 KB RAM, ~2 ms more USB latency. Validated:
+  host ring harness (`tests/audio_ring_harness.c`: 0 repeats/losses/underruns/overruns with the new
+  constants over 30 s at both rates; the old constants reproduce the fault class — 0.84–2.16 % repeats
+  across loaded arms, mean 1.44 % against the field's ~1.68 %), static asserts, device tone-bench
+  protocol queued for hardware. Credit: dinghy#13 reporter; S1Vave.
+
+## 0.3 – 2026-12-23
 
 - **Standalone identities repointed to the owner-chosen FM-1_07x family (decision 2026-12-23) — the coordinated
   window LANDED.** `BOARD_PREFIX` fm1 value `FM-1_94` → `FM-1_07` and dev `PRODUCT` `FM-1_940` → `FM-1_070` here,
@@ -21,17 +38,6 @@ apps pin those tags, never branches.
   tools/make_catalog.py --check-identities`, minors 070–079 all FREE; probe builds proved end-to-end (identity
   `FM-1_070` decoded from package bytes on both the legacy and the repointed tree — see docs/APPS-INTERFACE.md
   proof records). This branch is prepared as the `subcore-v0.3` candidate tag.
-
-- **UAC ring fix (backport of [zvenson/dinghy#13](https://github.com/zvenson/dinghy/issues/13), tested
-  there, unmerged upstream):** the USB-audio ring band was sized for 128-frame renders while the platform
-  renders 256 — recordings over USB carried ~1.7 % repeat frames under load (dinghy#13, independently
-  reproduced in S1Vave). Ring resized (`UA_N` 512→1024) and re-banded (44.1 kHz 80..128 → 176..228;
-  48 kHz 87..139 → 192..248) with a `_Static_assert` coupling the band to `HALF_FRAMES == 256` so any
-  future half-size change must re-band deliberately. Cost: +2 KB RAM, ~2 ms more USB latency. Validated:
-  host ring harness (`tests/audio_ring_harness.c`: 0 repeats/losses/underruns/overruns with the new
-  constants over 30 s at both rates; the old constants reproduce the fault class — 0.84–2.16 % repeats
-  across loaded arms, mean 1.44 % against the field's ~1.68 %), static asserts, device tone-bench
-  protocol queued for hardware. Credit: dinghy#13 reporter; S1Vave.
 
 ## 0.2 – 2026-12-23
 
