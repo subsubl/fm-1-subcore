@@ -1,0 +1,15 @@
+# SubCore kit UI golden hashes — FNV-1a 64 of each screen's PPM payload
+# (240x240 RGB888 as host.c's write_ppm_as emits it). Regenerate ONLY for an
+# intended change of the look: UI_GOLDEN_UPDATE=1 sh tests/ui_golden/run_golden.sh.
+# kit_roll_end MUST equal kit_static_ref: the roll's last frame IS the static
+# composition (reduced-motion equivalence, docs/DESIGN-LANGUAGE.md §motion).
+kit_home 43e95a8227ffb9d5
+kit_backdrop_grid bdc9cabcfcdf1f87
+kit_backdrop_sun bcc810f9216f0198
+kit_scanlines 678cb150d2e77c96
+kit_roll_mid 91fe927f9d44c864
+kit_roll_end 4b3d257256112f59
+kit_static_ref 4b3d257256112f59
+kit_palette_grey efe3cc9f23c52d15
+kit_palette_mono f7c85dd7d8760acb
+kit_palette_paper f0dfa766c681863f

@@ -133,7 +133,11 @@ cv_blit(0, 140);                            /* to the screen at (0, 140) */
 A bigger canvas: `#define CV_MAX (240u * 120u)` before `#include "platform.c"` (2 bytes a pixel, in the pool:
 240 x 240 is 113 KB of 336).
 
-**Nothing waits for a redraw.** A canvas goes out by DMA, a strip of 240 x 64 in some 3 ms. Define `LCD_IDLE` before
+**Nothing waits for a redraw.** A canvas goes out by DMA — a strip of 240 x 64 costs ~20.5 ms at the panel's
+mandated 12 MHz (`LCD_BAUD 4`; 245,760 bits / 12 MHz), a full 240 x 240 frame ~77 ms. Budget animations against
+those numbers, not the ~3 ms this page once claimed: that figure only holds at an ~80 MHz clock the ST7789 cannot
+run (forensics: SubFM-1 research `fm1-ui-graphics-study.md` §4.7 "Frame-budget correction"; rebased motion rules:
+`docs/DESIGN-LANGUAGE.md` §motion). Define `LCD_IDLE` before
 `#include "platform.c"` and lcd.c calls it again and again while it waits for the DMA, so your app reads MIDI (or the
 keys) meanwhile; without it, a chord or a fast CC stream lands only after the drawing. `dinghy.c` does it:
 
