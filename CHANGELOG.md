@@ -22,6 +22,17 @@ apps pin those tags, never branches.
   `FM-1_070` decoded from package bytes on both the legacy and the repointed tree — see docs/APPS-INTERFACE.md
   proof records). This branch is prepared as the `subcore-v0.3` candidate tag.
 
+- **UAC ring fix (backport of [zvenson/dinghy#13](https://github.com/zvenson/dinghy/issues/13), tested
+  there, unmerged upstream):** the USB-audio ring band was sized for 128-frame renders while the platform
+  renders 256 — recordings over USB carried ~1.7 % repeat frames under load (dinghy#13, independently
+  reproduced in S1Vave). Ring resized (`UA_N` 512→1024) and re-banded (44.1 kHz 80..128 → 176..228;
+  48 kHz 87..139 → 192..248) with a `_Static_assert` coupling the band to `HALF_FRAMES == 256` so any
+  future half-size change must re-band deliberately. Cost: +2 KB RAM, ~2 ms more USB latency. Validated:
+  host ring harness (`tests/audio_ring_harness.c`: 0 repeats/losses/underruns/overruns with the new
+  constants over 30 s at both rates; the old constants reproduce the fault class — 0.84–2.16 % repeats
+  across loaded arms, mean 1.44 % against the field's ~1.68 %), static asserts, device tone-bench
+  protocol queued for hardware. Credit: dinghy#13 reporter; S1Vave.
+
 ## 0.2 – 2026-12-23
 
 **The pure base.** Per the approved purification study of 2026-12-23 (option D — refine in place, sync the platform
