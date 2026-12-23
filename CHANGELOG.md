@@ -2,23 +2,25 @@
 
 Every SubCore release. The packages and their build attestations are on the
 [releases page](https://github.com/subsubl/fm-1-subcore/releases) when they are published; the Firmware Hub
-installs them ([thefirmwarehub.com](https://thefirmwarehub.com)). Identity: packages still carry the PLACEHOLDER
-family FM-1_94Y (SMK-37 Pro_99Y) for release 0.Y — the base's own family was CHOSEN 2026-12-23 (`FM-1_07x`; all
-minors 070–079 verified FREE on the live catalog) and its repoint lands with the coordinated builder-window edit
-([docs/APPS-INTERFACE.md](docs/APPS-INTERFACE.md); `FM-1_940/941/943` are claimed on the live catalog). Tags
-follow `subcore-vX.Y`; apps pin those tags, never branches.
+installs them ([thefirmwarehub.com](https://thefirmwarehub.com)). Identity: packages from `subcore-v0.3` carry the
+owner-chosen family FM-1_07Y (SMK-37 Pro_99Y) for release 0.Y — decision 2026-12-23, minors 070–079 verified FREE
+on the live catalog; repoint landed as ONE coordinated two-repo edit with SubFM-1's builder, which now serves both
+literal generations ([docs/APPS-INTERFACE.md](docs/APPS-INTERFACE.md), Decision log). Tags follow `subcore-vX.Y`;
+apps pin those tags, never branches.
 
 ## Unreleased
 
-- **Standalone identities repointed to FM-1_07x family per owner decision 2026-12-23** — the decision is recorded
-  and the docs updated; the anchor literals themselves stay BYTE-FROZEN until the ONE coordinated edit that
-  changes them here and in SubFM-1-sys' `tools/build_app.py` anchor table lands in the same window (the builder
-  matches them byte-exact, values included — repointing here alone would fail every app build loudly, by design).
-  Until that window: standalone packages still report the placeholder `FM-1_94x`, and apps wanting the new family
-  simply declare it in their `app.json` (proved by scratch swap against this branch: full check PASS, package
-  identity `FM-1_070` decoded from the bytes). Family evidence: `SubFM-1-sys
-  tools/make_catalog.py --check-identities`, minors 070–079 all FREE; SMK-37 prefixes unchanged (`SMK-37 Pro_99x`
-  verified free).
+- **Standalone identities repointed to the owner-chosen FM-1_07x family (decision 2026-12-23) — the coordinated
+  window LANDED.** `BOARD_PREFIX` fm1 value `FM-1_94` → `FM-1_07` and dev `PRODUCT` `FM-1_940` → `FM-1_070` here,
+  paired with SubFM-1's builder learning both literal generations (`ANCHOR_GENERATIONS` detection table; SubFM-1
+  PR `feat/anchor-generations`). Fail-closed semantics unchanged: a tree fitting no known generation (unknown /
+  moved / duplicated / half-repointed literals) still fails every overlay build loudly (exit 3), never silently.
+  Apps pinned at `subcore-v0.1`/`v0.2` keep building on the gen-0 literals — values come from each app's own
+  `app.json`, so nothing about an existing pin changes; `apps/twoop` stays at `subcore-v0.1`, no rebuild, no
+  re-release. SMK-37 prefixes unchanged (`SMK-37 Pro_99x` verified free). Family evidence: `SubFM-1-sys
+  tools/make_catalog.py --check-identities`, minors 070–079 all FREE; probe builds proved end-to-end (identity
+  `FM-1_070` decoded from package bytes on both the legacy and the repointed tree — see docs/APPS-INTERFACE.md
+  proof records). This branch is prepared as the `subcore-v0.3` candidate tag.
 
 ## 0.2 – 2026-12-23
 

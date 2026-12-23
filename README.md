@@ -126,17 +126,17 @@ One C file (`app_audio()` + `app_main()`) laid over a **tag-pinned** SubCore is 
 are a documented contract — **[docs/APPS-INTERFACE.md](docs/APPS-INTERFACE.md)**. Read it before touching those
 constants: a SubCore refactor that moves one fails app builds loudly, by design.
 
-## Identity: family chosen (FM-1_07x), literals still frozen
+## Identity: owner-chosen family FM-1_07x (repoint landed)
 
-Dev builds report **FM-1_940**, releases **FM-1_94Y**; on the SMK-37, **SMK-37 Pro_99Y** (`tools/build.py`). Those
-— with `DATA_FAMILY = "TWOOP"`, `SCREEN_NAME = "TWO OP"` and `store.h`'s `STORE_MAGIC 0x54574F50u` ("TWOP") — are
-PLACEHOLDERS inherited from the v0.1 era, kept byte-identical on purpose: SubFM-1-sys' overlay builder patches
-exactly those strings, values included ([docs/APPS-INTERFACE.md](docs/APPS-INTERFACE.md)). **Owner decision
-2026-12-23: the base's standalone family is `FM-1_07x`** — dev `FM-1_070`, releases `FM-1_07Y`; all ten minors
-070–079 verified FREE on the live catalog, SMK-37 prefixes stay. The literals stay frozen until the ONE
-coordinated edit that changes them here AND in the builder's anchor table lands in the same window — repointing
-them here alone would fail every app build loudly, by design. Until then, treat every identity string as frozen
-interface; apps that want the new family simply declare it in their own `app.json` (that already works).
+Dev builds report **FM-1_070**, releases **FM-1_07Y**; on the SMK-37, **SMK-37 Pro_99Y** (`tools/build.py`).
+**Owner decision 2026-12-23: the base's standalone family is `FM-1_07x`** — all ten minors 070–079 verified FREE
+on the live catalog, SMK-37 prefixes stay. The repoint landed as ONE coordinated two-repo edit: the defaults moved
+here AND SubFM-1's builder learned both literal generations (`ANCHOR_GENERATIONS` in its `tools/build_app.py`),
+so trees pinned at `subcore-v0.1`/`v0.2` keep building on the older literals while standalone builds from this
+tree report the owner family. Fail-closed semantics are unchanged: unknown, moved, duplicated or half-repointed
+literals fail every overlay build loudly (exit 3), never silently — see [docs/APPS-INTERFACE.md](docs/APPS-INTERFACE.md),
+Decision log, and SubFM-1 `docs/BUILDING.md`, "Anchor generations". Remaining identity strings (owner tag
+`TWOOP`, screen name, colours, store magic) stay frozen interface until a future coordinated window.
 Package and binary filenames stay Dinghy's (`dinghy.c`, `dinghy.fwsc`) by contract; renaming the slot is a
 coordinated conversation with the overlay builders, not a surprise.
 

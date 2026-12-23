@@ -47,25 +47,34 @@ names; this base keeps them by contract.)
 
 ## The seven patched literals (anchors)
 
-The builder rewrites identity constants **in the workspace copy only**, via a `patch_once` helper that aborts
-loudly (exit 3) unless each literal occurs **exactly once** in the copied file. These exact strings, in these
-exact files, are the interface:
+The builder rewrites identity constants **in the workspace copy only**, via a generation-aware patcher that aborts
+loudly (exit 3) unless the checked-out tree fits **exactly one** known literal generation and each of that
+generation's literals occurs **exactly once** in the copied file (SubFM-1 `tools/build_app.py`,
+`ANCHOR_GENERATIONS`; contract spelled out in SubFM-1 `docs/BUILDING.md`, "Anchor generations"). These exact
+strings, in these exact files, are the interface — per generation:
 
 | # | Literal (byte-exact) | File | Becomes (app.json field) |
 | --- | --- | --- | --- |
-| 1 | `"fm1": "FM-1_94"` | `tools/build.py` (`BOARD_PREFIX`) | `board_prefix` |
+| 1 | `"fm1": "FM-1_94"` (v0.1/v0.2 trees) · `"fm1": "FM-1_07"` (this tree, v0.3+) | `tools/build.py` (`BOARD_PREFIX`) | `board_prefix` |
 | 2 | `DATA_FAMILY = "TWOOP"` | `tools/build.py` | `data_family` |
 | 3 | `SCREEN_NAME = "TWO OP"` | `tools/build.py` | `screen_name` |
 | 4 | `SCREEN_COLOUR = 0x471A` | `tools/build.py` | `screen_colour` (reformatted `0x%04X`) |
 | 5 | `SCREEN_COLOUR2 = 0x755F` | `tools/build.py` | `screen_colour2` |
-| 6 | `PRODUCT = "FM-1_940"` | `tools/build.py` | `product` |
+| 6 | `PRODUCT = "FM-1_940"` (v0.1/v0.2 trees) · `PRODUCT = "FM-1_070"` (this tree, v0.3+) | `tools/build.py` | `product` |
 | 7 | `#define STORE_MAGIC 0x54574F50u` | `firmware/src/store.h` | `store_magic` (reformatted `0x%08Xu`) |
+
+Anchors 2–5 and 7 carry the same literal in every known generation (they are owner-tag / screen placeholders,
+not identity family); anchors 1 and 6 moved with the 2026-12-23 repoint (decision log below). Apps pinned at
+`subcore-v0.1`/`v0.2` keep the older pair and keep building — the builder detects the generation per tree.
 
 Rules for anyone touching those files in SubCore:
 
 1. **Never move, duplicate, reformat or re-quote these literals** without a matching change in the builder, landed
-   in the same coordination window. The values themselves are PLACEHOLDERS (see below) — but a placeholder is still
-   an anchor: moving it fails every app build loudly, which is the intended behaviour ("fails loud, never silent").
+   in the same coordination window. The values are overlay data too: repointing a default is ONE coordinated
+   two-repo edit — the new value here AND the new literal appended to the builder's `ANCHOR_GENERATIONS` table —
+   in the same window. Doing one side alone drops the match count to zero and fails every app build loudly,
+   which is the intended behaviour ("fails loud, never silent"); see SubFM-1 `docs/BUILDING.md`, "Anchor
+   generations".
 2. Comments *around* them are free game (v0.2 reworded them; the literals did not move). `store.h`'s anchor line
    itself was not touched at all in v0.2.
 3. Adding a *second* occurrence anywhere in the same file breaks the count — including in comments.
@@ -80,7 +89,7 @@ against the tree passes (proof record at the bottom).
 `tools/build.py` prints, among other lines:
 
 ```
-package  <path>/build/dinghy.fwsc  612276 B, identity FM-1_940
+package  <path>/build/dinghy.fwsc  <size> B, identity FM-1_070
 ```
 
 The builder scrapes `r"identity (\S+)"` from the build log, then **independently decodes the identity back out of
@@ -92,10 +101,10 @@ the build. So: the print format `identity <ID>` and the marker scheme are both i
 every hub build.
 
 Release identity rule (builder-side, mirrors `build.py`): dev builds report `<board_prefix>0`; `--release X.Y[.Z][-suf]`
-reports `<board_prefix><minor-digit>` (one digit of room per minor). The base's placeholder prefixes make dev
-`FM-1_940` / `SMK-37 Pro_990`; an app pins its own family there (SubFM-1's `twoop` already declares `FM-1_65x`
-sys-side, so the base's placeholders do not affect it — they matter for standalone SubCore builds and for apps that
-inherit them until the coordinated repoint lands; the owner chose `FM-1_07x` on 2026-12-23, see below).
+reports `<board_prefix><minor-digit>` (one digit of room per minor). This tree's prefixes make dev `FM-1_070` /
+`SMK-37 Pro_990` (v0.1/v0.2 pins keep `FM-1_940` / `SMK-37 Pro_990`); an app pins its own family there
+(SubFM-1's `twoop` already declares `FM-1_65x`, so the base's defaults do not affect it — they matter for
+standalone SubCore builds). The owner chose `FM-1_07x` on 2026-12-23; see the decision log below.
 
 ## SDK pins (parseable, verified, never fetched)
 
@@ -144,44 +153,48 @@ newer base is a deliberate, coordinated act:
 
 Tags are never force-moved; `subcore-v0.1` (= commit `b55d31c`) and `subcore-v0.2` are both permanent anchors.
 
-## Placeholder identity — family chosen 2026-12-23 (`FM-1_07x`), repoint pending the coordinated window
+## Decision log — standalone identity family (§decision-log)
 
-The seven anchor values above are **placeholders inherited from the v0.1 instrument era**
-(`FM-1_94x` family, owner tag `TWOOP`, screen name `"TWO OP"`, store magic `"TWOP"`).
 **Owner decision 2026-12-23: the base's standalone USB identity family is `FM-1_07x`** —
 dev `FM-1_070`, releases `FM-1_07Y`. All ten minors 070–079 were verified FREE on the
 live Firmware Hub catalog (SubFM-1-sys `tools/make_catalog.py --check-identities`; sweep
-and confirm runs of 2026-12-23), where the old `FM-1_94x` block is partly taken
-(940/941/943 claimed by sloopDX/Bytemania). The SMK-37 prefixes stay: `SMK-37 Pro_99x`
-verified free as well.
+and confirm runs of 2026-12-23, evidence in the SubFM-1 ledger `docs/IDENTITIES.md`),
+where the old v0.1-era placeholder block `FM-1_94x` is partly taken (940/941/943 claimed
+by sloopDX/Bytemania). The SMK-37 prefixes stay: `SMK-37 Pro_99x` verified free as well.
 
-The anchor LITERALS nevertheless stay byte-frozen in this tree, because the builder's
-`patch_once()` matches them byte-exact — **values included** — and offers no override
-path that makes the defaults irrelevant to anchor discovery. Repointing the `BOARD_PREFIX`
-fm1 value or `PRODUCT` here alone would drop those anchors' match count to zero and fail
-EVERY overlay build loudly (exit 3): the documented "fails loud, never silent" behaviour,
-but it would break the hub until the builder follows. So the repoint lands as ONE
-coordinated edit, exactly per rule 1 above: the six `tools/build.py` literals + `store.h`'s
-`STORE_MAGIC` line here, and the builder's anchor table in SubFM-1-sys'
-`tools/build_app.py`, in the same window. Until that window: standalone builds still
-report `FM-1_940` / `FM-1_94Y`, and every identity string remains frozen interface.
+**The repoint LANDED in the coordinated window this branch opens.** Per rule 1 above it
+is ONE two-repo edit, and both halves are prepared as linked draft PRs:
 
-Two things are already true today, though:
+- **fm-1-subcore (this side):** `BOARD_PREFIX` fm1 value `FM-1_94` → `FM-1_07` and dev
+  `PRODUCT` `FM-1_940` → `FM-1_070` in `tools/build.py`; comment language updated from
+  PLACEHOLDER-dead-94x to owner-chosen family. Prepared as the `subcore-v0.3` candidate
+  tag (local, unpushed until review).
+- **SubFM-1 (builder side):** `tools/build_app.py` gains `ANCHOR_GENERATIONS` — every
+  known generation of the seven literals, oldest first — plus `detect_anchor_generation()`
+  / `patch_identities()`: the builder detects which generation the checked-out tree
+  carries and patches accordingly. A tree fitting NO generation (unknown / moved /
+  duplicated / half-repointed literals) still fails EVERY overlay build loudly (exit 3):
+  fail-closed semantics unchanged, nothing silent, nothing guessed. Contract documented
+  in SubFM-1 `docs/BUILDING.md`, "Anchor generations"; unit-proven by
+  `tests/test_build_app_anchors.py` (legacy fixture passes, modern fixture passes,
+  garbage fixtures fail closed).
 
-- An app may declare the chosen family in its own `app.json` right away — the builder
-  patches the placeholders with the app's values, so a probe app pinning board_prefix
-  `FM-1_07` / product `FM-1_070` builds and decodes cleanly against this tree (proved
-  2026-12-23 by scratch swap against branch `chore/identity-07x`: full prerequisite
-  check PASS, complete build DONE, package identity `FM-1_070` decoded independently
-  from the package bytes).
-- The installer's resume path is unaffected by the app family: `fm1_install.py`'s
+Backward compatibility is structural, not hopeful: apps pin SubCore by TAG, and the
+substituted VALUES always come from the app's own `app.json` — the generation only
+decides which literals the builder finds. `apps/twoop` stays pinned at `subcore-v0.1`
+(gen-0 literals) and builds exactly as before; no pin bump, no rebuild, no re-release
+in this window. Two standing facts:
+
+- The installer's resume path is unaffected by the family: `fm1_install.py`'s
   `OWN_LOADER_RE` matches update-loader NAMES (`ota-FM-1_9NN`), and the loader's
   self-name is fixed at `ota-FM-1_900` in `firmware/loader/loader.c` independently of
   `PRODUCT`. Choosing `FM-1_07x` does not strand cut-off installs.
+- Any FUTURE repoint repeats the pattern: new default here + new generation appended to
+  the builder's table, same window; older generations are never removed while any
+  published app pin can still resolve to them.
 
 Before any first standalone RELEASE under the new name: re-run the catalog check (the hub
-moves), land the coordinated edit with the builder, and only then publish — the
-placeholder language in README/CHANGELOG stays honest until then.
+moves) and only then publish.
 
 ## Compatibility proof record (2026-12-23, v0.2 tree)
 
@@ -212,3 +225,37 @@ Owner picked `FM-1_07x` (above); the anchor literals were NOT touched. Proofs, a
   `FELUCCA-LOADER-1` mark present, 612276 B, sha256
   `787afe32867eadeca9e7ff9b668a140fbb9549974a9e60bcb34b8b171986bbf2`, host render green
   (1 WAV, 4 screen PNGs); a second full rebuild reproduced the same sha256 (deterministic).
+### Lockstep repoint proof record (2026-12-23, branch `chore/identity-live-07x` × SubFM-1 `feat/anchor-generations`)
+
+The coordinated edit, proven with real builds in fresh scratch roots (cores materialised by
+`git archive`; source working copies never touched — SubFM-1's `firmware/subcore` gitlink stayed
+`b55d31c`, `git status` clean before and after). Builder = SubFM-1 branch `feat/anchor-generations`
+(`ANCHOR_GENERATIONS` detection table); decoder = a standalone implementation of the marker scheme,
+cross-checked against the builder's own `decode_identity()`.
+
+- **Anchor census (pre-build):** `subcore-v0.1`/`v0.2` trees carry the gen-0 literals ×1 each and
+  gen-1 ×0; this branch carries gen-1 ×1 each and gen-0 ×0; `store.h`'s `STORE_MAGIC` ×1 in all
+  three (file untouched by the repoint).
+- **LEGACY path (backward compatibility):** `subcore-v0.1` + `apps/twoop` (declares `FM-1_65x`)
+  through the new builder — detected generation `subcore-v0.1..v0.2 placeholder family FM-1_94x`;
+  build DONE exit 0; identity **FM-1_650** decoded from the package bytes; 611892 B; sha256
+  `a4ac7a71ec0c169ee40249325b2a9a5efcb3e7153ff75ba3728e313d95136eeb` — **byte-identical to the
+  historical `twoop.fwsc` attestation recorded in SubFM-1 `docs/BUILDING.md`**; an immediate
+  rebuild reproduced the same sha256 (deterministic). Same run against `subcore-v0.2`: DONE,
+  identity FM-1_650, 612276 B, sha256 `bb4cf37208e3b86e746d81927859b1c5417e3cea74bb39d32b2e67c43486db09`.
+- **MODERN path (the repoint itself):** this branch + probe app `id07x` (declares board_prefix
+  `FM-1_07` / product `FM-1_070`) — detected generation `subcore-v0.3+ owner-chosen family
+  FM-1_07x`; build DONE exit 0; identity **FM-1_070** decoded from the package bytes with the
+  standalone decoder; `FELUCCA-LOADER-1` mark present; 612276 B; sha256
+  `787afe32867eadeca9e7ff9b668a140fbb9549974a9e60bcb34b8b171986bbf2` — **byte-identical to the
+  pre-repoint probe artifact recorded above** (the repoint changed no build input the probe
+  overrode); rebuild reproduced the same sha256 (deterministic).
+- **Generation-independence cross-check:** this branch + `apps/twoop` — gen-1 literals detected,
+  substituted with the app's OWN `app.json` values, identity **FM-1_650**, sha256 `bb4cf372…` ==
+  the `subcore-v0.2`-tree result: app-built packages do not depend on which generation the tree
+  carries, exactly as contracted.
+- **Fail-closed negatives (real builder runs, exit 3 each):** a garbage literal
+  (`PRODUCT = "FM-1_ZZZ"`) and a half-repointed tree (gen-0 prefix + gen-1 product) both failed
+  with per-generation mismatch reports naming the offending anchors — unknown/mixed literals are
+  never silently accepted. Unit suite (SubFM-1 `tests/`, 35 tests incl. 15 new anchor-generation
+  cases on hand-made fixtures under `tests/fixtures/anchor_generations/`): all green.
