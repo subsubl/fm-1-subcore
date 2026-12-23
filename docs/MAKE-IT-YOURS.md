@@ -22,7 +22,8 @@ works: `./build.sh` and `tests/run_host.sh` (see the [README](../README.md)).
 - The update loader's screen (FM-1) shows `SCREEN_NAME` in `SCREEN_COLOUR` (RGB565), both in `tools/build.py`.
 - Your data: a `STORE_MAGIC` of your own in `firmware/src/store.h`, so your firmware never reads another Dinghy fork's
   settings as its own; for the SMK-37 also `DATA_FAMILY` in `tools/build.py` (the store's owner tag, 1..7 of A-Z 0-9).
-- Make your own logo; `assets/logo.svg` is Dinghy's.
+- Make your own logo; `assets/logo.png` is the Dinghy signet (designburg, all rights reserved — see LICENSING.md;
+  a fork uses its own logo).
 
 ## 3. Your package identity
 
@@ -35,11 +36,16 @@ hub use it to tell firmwares apart: two firmwares with the same identity look li
   off halfway (they resume only the update loaders they know, `FM-1_9NN`).
 - Taken so far: `900` SLOOP, `91N` Felucca, `93N` sloopDX, `97N` zp12, `98N` (a Doom port), `99N` Dinghy, and others
   in the hub's list. There is no registry yet: look at the hub, and ask there if you are unsure.
+- **SubCore itself ships a PLACEHOLDER identity** (`FM-1_94x`, owner tag `TWOOP`, store magic `"TWOP"`): those exact
+  strings are kept byte-identical because SubFM-1-sys' overlay builder patches them (docs/APPS-INTERFACE.md). The
+  base's own family is the owner's to pick — run SubFM-1-sys' `tools/make_catalog.py --check-identities` before
+  publishing; `FM-1_940/941/943` are claimed on the live catalog.
 
 ## 4. Release
 
 ```sh
-./build.sh --release 0.2        # -> build/dinghy-0.2.fwsc, identity FM-1_992, the version "0.2" on the screen
+./build.sh --release 0.2        # -> build/dinghy-0.2.fwsc, the version "0.2" on the screen; the identity is
+                                #    your BOARD_PREFIX + the minor digit (this base ships a PLACEHOLDER family, §3)
 ```
 
 On GitHub: a release with a tag (`v0.2`) and the `.fwsc` attached. Say what changed in its notes: the hub links

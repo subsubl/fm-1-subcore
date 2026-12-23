@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
-"""Build Dinghy (on Felucca / SLOOP's platform): the app, the update loader and an installable .fwsc package.
+"""Build SubCore (the FM-1 core base, on Felucca / SLOOP's platform): the app, the update loader and an installable .fwsc package.
 
   tools/build.py [--release X.Y[-suffix]] [--board fm1|smk37] [--model pro|elite|mke]
 
@@ -58,11 +58,11 @@ BOARD = "fm1"                       # fm1 (default) or smk37: BOARD env or --boa
 BOARD_PREFIX = {"fm1": "FM-1_94", "smk37": "SMK-37 Pro_99"}   # identity: prefix + minor (0: a dev build)
 BOARD_DEFS = {"fm1": [], "smk37": ["-DBOARD_SMK37=1"]}
 MODELS = {"pro": "SMK-37 Pro", "elite": "SMK-37 Elite", "mke": "MKE-P37"}   # smk37: one keyboard, three names
-DATA_FAMILY = "TWOOP"              # the SMK store's owner tag (store.h): 1..7 of A-Z 0-9. Your fork: your own
-SCREEN_NAME = "TWO OP"                 # the update loader's screen (FM-1, ldr_screen.c): the name (one word per line) and the colour of each word (RGB565)
-SCREEN_COLOUR = 0x471A              # the first word: turquoise
-SCREEN_COLOUR2 = 0x755F             # the second word: blue, #70AAFF
-PRODUCT = "FM-1_940"                # TWOOP: 94N (the installer's OWN_LOADER_RE wants FM-1_9NN). Your fork: pick your own
+DATA_FAMILY = "TWOOP"              # PLACEHOLDER owner tag for the SMK store (store.h): 1..7 of A-Z 0-9. Your fork: your own — docs/APPS-INTERFACE.md
+SCREEN_NAME = "TWO OP"                 # PLACEHOLDER name on the update loader's screen (FM-1, ldr_screen.c: one line, in SCREEN_COLOUR). Your fork: your own
+SCREEN_COLOUR = 0x471A              # PLACEHOLDER loader colour (turquoise). Your fork: your own
+SCREEN_COLOUR2 = 0x755F             # second loader colour (blue #70AAFF): passed to the loader build; the neutral loader screen draws one colour only. Kept as an overlay anchor.
+PRODUCT = "FM-1_940"                # PLACEHOLDER dev identity: 94N (the installer's OWN_LOADER_RE wants FM-1_9NN). The base's own family awaits the owner: run SubFM-1-sys tools/make_catalog.py --check-identities before publishing (FM-1_940/941/943 are claimed on the live catalog) — docs/APPS-INTERFACE.md
 VERSION = None                      # APP_VER for release builds
 
 
@@ -299,7 +299,7 @@ def mmio_check():
 def main():
     global PRODUCT, VERSION, BOARD, APP_SLOT
     ap = argparse.ArgumentParser()
-    ap.add_argument("--release", metavar="X.Y", help="release build: identity FM-1_99Y, version string X.Y")
+    ap.add_argument("--release", metavar="X.Y", help="release build: identity FM-1_94Y, version string X.Y")
     ap.add_argument("--board", choices=sorted(BOARD_PREFIX), default=None,
                     help="target board: fm1 (default) or smk37 (default: $BOARD, else fm1)")
     ap.add_argument("--model", choices=sorted(MODELS), default=None,
