@@ -1,0 +1,27 @@
+{
+  "_comment": "Toolchain pin for the Tier-1 wasm sim pilot (branch feat/wasm-sim-pilot). Mirrors the JieLi-pin discipline of docs/BUILDING.md in the SubFM-1 monorepo: exact version, download URL, observed SHA-256, observed size, date observed, fail-loud on drift. Prose + upgrade policy: tools/wasm-pin.md. Research basis: SubFM-1-wasm-study/WASM-STRATEGY.md §2.4 (micro-proof) and §3 R4.",
+  "observed": "2026-12-23",
+  "zig": {
+    "version": "0.13.0",
+    "tarball_url": "https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz",
+    "sha256": "d45312e61ebcc48032b77bc4cf7fd6915c11fa16e4aad116b66c9468211230ea",
+    "size_bytes": 47082308,
+    "corroboration": "sha256 + size computed locally from the downloaded tarball AND matched against the shasum/size fields of https://ziglang.org/download/index.json (fetched 2026-12-23) — dual-source, same move as the JieLi toolchain's zvenson/fm1-build@v1 cross-pin.",
+    "check": "zig version -> 0.13.0"
+  },
+  "binaryen": {
+    "version": "120",
+    "used_here": "Debian package binaryen 120-4 (apt), /usr/bin/wasm-opt, sha256 649cdf42d5fc1452e509ebaf02a325918a80751fde25dd82b5d030871c2e",
+    "tarball_url": "https://github.com/WebAssembly/binaryen/releases/download/version_120/binaryen-version_120-x86_64-linux.tar.gz",
+    "sha256": "ddb097af51d1bdb17300d986b0de7d97422f1933dedb4c9eda3510e0bf4076cc",
+    "size_bytes": 95700742,
+    "check": "wasm-opt --version -> wasm-opt version 120 (version_120)",
+    "note": "Both the Debian binary and the upstream tarball's wasm-opt report version 120. OberVave references Binaryen 133; the study's micro-proof (§2.4) demonstrated 120 <-> 133 tolerance for the Asyncify path, so 120 is pinned here as OBSERVED, not as a compatibility claim."
+  },
+  "node": {
+    "version": "v22.24.0",
+    "path": "/usr/bin/node",
+    "note": "Smoke/parity harness runtime; WebAssembly.instantiate with empty imports works because wasm-opt --asyncify turns the asyncify imports into module-owned exports (proved on this host 2026-12-23)."
+  },
+  "upgrade_policy": "See tools/wasm-pin.md. Short form: pins are observations, not compatibility claims; a version bump is a deliberate act (recompute sha256, re-run tests/sim/build.sh + tests/sim/smoke.mjs + tools/check_wasm_parity.py green, update this file and wasm-pin.md in the same commit); if an upstream URL dies, vendor the tarball as a release asset with the observed hash (the JieLi move), do not silently follow redirects."
+}
