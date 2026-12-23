@@ -23,6 +23,12 @@
  * START and CONTINUE start the transport from the top (no song position), STOP stops it. Without a master, PLAY on
  * the panel (clock_toggle) runs our own tempo. Costs: a few compares per 16 frames. */
 #pragma once
+/* Audio Guarantee Phase-1 (owner Q1=(a)): AG_RESIDENT places the ISR-side hot path in the
+ * .audio_text SRAM carve. The mark binds ONLY on device builds (-DAG_RESIDE=1 from
+ * tools/build.py); here and on every computer it expands to nothing, so host codegen -- and
+ * the byte-invariant renders of spec AC-4 -- are untouched. firmware/audio_residency.list is
+ * the contract; tools/build.py enforces it at every build. */
+#include "ag_resident.h"
 
 #ifndef CLOCK_TICK
 #define CLOCK_TICK(tick, ofs) ((void)(tick), (void)(ofs))
@@ -82,18 +88,18 @@ static uint32_t clk_beat_cnt, clk_tick_in;      /* frames into this beat; the ne
 static uint32_t clk_seen, clk_q0;
 static int32_t clk_err, clk_i;                  /* frames, + = our beat came early */
 
-static int32_t clk_clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
+AG_RESIDENT static int32_t clk_clamp(int32_t v, int32_t lo, int32_t hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 /* a quarter in frames: the master's, else our tempo rounded to 48 frames (~1 ms), so 1/2, 1/3, 1/4, 1/6, 1/8, 1/12,
  * 1/16 (and 1/24) of it come out whole and nothing drifts off the beat (the tempo is off by at most 0.1 % for it) */
-static uint32_t clock_quarter(void)
+AG_RESIDENT static uint32_t clock_quarter(void)
 {
     uint32_t bpm = clk_tempo < 40u ? 40u : clk_tempo > 240u ? 240u : clk_tempo;
     if (clk_ext_quarter) return clk_ext_quarter;
     return (60u * FS / bpm + 24u) / 48u * 48u;
 }
 
-static void clk_measure(void)                   /* a master's quarter began: how far off our beat is */
+AG_RESIDENT static void clk_measure(void)                   /* a master's quarter began: how far off our beat is */
 {
     uint32_t q = clk_q ? clk_q : clock_quarter();
     if (clk_seen == clk_ext_beats) return;
@@ -102,7 +108,7 @@ static void clk_measure(void)                   /* a master's quarter began: how
         clk_err = clk_beat_cnt < q / 2u ? (int32_t)clk_beat_cnt : (int32_t)clk_beat_cnt - (int32_t)q;
 }
 
-static void clk_latch(void)                     /* on our beat: the quarter that starts now */
+AG_RESIDENT static void clk_latch(void)                     /* on our beat: the quarter that starts now */
 {
     int32_t q = (int32_t)clk_ext_quarter, c = 0, lim;
     clk_q = clock_quarter();
@@ -123,7 +129,7 @@ static void clk_latch(void)                     /* on our beat: the quarter that
     clk_q = (uint32_t)(q + c);
 }
 
-static void clk_block(uint32_t ofs)             /* CLK_CTL frames from ofs in this audio block */
+AG_RESIDENT static void clk_block(uint32_t ofs)             /* CLK_CTL frames from ofs in this audio block */
 {
     uint32_t q, r = clk_req;
     if (r) {
@@ -158,7 +164,7 @@ static void clk_block(uint32_t ofs)             /* CLK_CTL frames from ofs in th
     }
 }
 
-static void clock_audio(uint32_t n)             /* the audio ISR, once per block, before you render */
+AG_RESIDENT static void clock_audio(uint32_t n)             /* the audio ISR, once per block, before you render */
 {
     uint32_t f;
     for (f = 0; f < n; f += CLK_CTL) {

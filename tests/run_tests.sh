@@ -27,6 +27,14 @@ run "MIDI clock sync: locked to a master for 5 minutes, no drift (kit_clock.h)" 
 $CC -Ifirmware/hal -Ifirmware/src -o "$OUT/backup_test" tests/backup_test.c
 run "backup over SysEx: HELLO, READ, ERASE, WRITE, DONE, the region guard (kit_backup.h)" "$OUT/backup_test"
 
+# Audio Guarantee Phase 1 (tests/audio_guarantee/): the spine's ring mechanics, P1-P4 ladder
+# under forced-overrun injection, telemetry, save gate and parameter-plane primitives. Isolated
+# additive block -- it touches nothing above; the suite bar still counts these two binaries.
+$CC -Ifirmware/src -o "$OUT/ag_ring_test" tests/audio_guarantee/ring_test.c
+run "Audio guarantee spine: mirror ring, P1-P4 underrun ladder, deadline telemetry, silent-moment save gate, click-free plane (audio_guarantee.h)" "$OUT/ag_ring_test"
+$CC -o "$OUT/ag_master_gain_test" tests/audio_guarantee/master_gain_test.c
+run "Master gain glide ported from OberVave 3.7 (master_gain.h): steady/glide/clamp/click-energy/knob-drift" "$OUT/ag_master_gain_test"
+
 $CC -DBOARD_SMK37=1 -Ifirmware/hal -o "$OUT/smk_flash_test" tests/smk_flash_test.c
 run "SMK-37 flash map: settings, blobs, owner tag, slots in the store; never the head, BTIF/USRTRIM, USR, key_mac" "$OUT/smk_flash_test"
 $CC -o "$OUT/smk_wheel_test" tests/smk_wheel_test.c

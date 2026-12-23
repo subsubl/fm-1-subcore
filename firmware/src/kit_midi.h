@@ -19,6 +19,10 @@
  *   midi_mod, midi_vol         0..127 (the mod wheel; CC 7, 127 at power-on: midi_vol_q15() to scale your output)
  *   midi_sustain               the pedal is down */
 #pragma once
+/* Audio Guarantee Phase-1: AG_RESIDENT binds the ISR-side readers into the .audio_text SRAM
+ * carve on device builds (-DAG_RESIDE=1); inert everywhere else (host codegen untouched,
+ * spec AC-4). The contract lives in firmware/audio_residency.list. */
+#include "ag_resident.h"
 
 #ifndef BEND_RANGE
 #define BEND_RANGE 2                            /* semitones at the end of the wheel */
@@ -104,9 +108,9 @@ static void midi_poll(uint32_t notes_only)
     }
 }
 
-/* ---- the ISR's side */
+/* ---- the ISR's side ---- */
 static int32_t mk_bend_sm;                      /* Q8 of 1/4096 semitone */
-static int32_t bend_q12(void)                   /* once per audio block: the bend, slewed over ~10 ms (a wheel in coarse
+AG_RESIDENT static int32_t bend_q12(void)       /* once per audio block: the bend, slewed over ~10 ms (a wheel in coarse
                                                  * 7-bit steps glides instead of stepping) */
 {
     int32_t d = (midi_bend * BEND_RANGE) << 7;  /* 8192 -> BEND_RANGE * 4096 << 8 */
@@ -116,8 +120,9 @@ static int32_t bend_q12(void)                   /* once per audio block: the ben
 }
 
 /* 2^(s / 12) in Q16 for s in 1/4096 semitone (-8 .. +8 octaves): a semitone table, linear between its steps
- * (at most ~0.04 %, under a cent) */
-static uint32_t pitch_q16(int32_t s)
+ * (at most ~0.04 %, under a cent). The table itself stays in XIP .rodata for Phase 1: resident CODE reading
+ * resident-visible data is the DUB-1 hot path; promoting the TABLE is an EXP-1 decision (audio_residency.list). */
+AG_RESIDENT static uint32_t pitch_q16(int32_t s)
 {
     static const uint32_t SEMI[13] = {65536, 69433, 73562, 77936, 82570, 87480, 92682, 98193, 104032, 110218, 116772,
                                       123715, 131072};
@@ -130,4 +135,4 @@ static uint32_t pitch_q16(int32_t s)
     return oct >= 0 ? r << oct : r >> -oct;
 }
 
-static int32_t midi_vol_q15(void) { return (int32_t)((midi_vol * midi_vol * 32767u) / (127u * 127u)); }   /* (a square law, as OberVave) */
+AG_RESIDENT static int32_t midi_vol_q15(void) { return (int32_t)((midi_vol * midi_vol * 32767u) / (127u * 127u)); }   /* (a square law, as OberVave) */

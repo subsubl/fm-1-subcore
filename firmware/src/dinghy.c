@@ -32,6 +32,12 @@ static void clock_rt(uint32_t st);
 #define MIDI_RT_HOOK(st) clock_rt(st)           /* clock and transport as they arrive (usb.c, midi_uart.c): kit_clock.h */
 #define LCD_MIRROR 1                            /* what is painted also goes to FM-1 Mirror: kit_mirror.h */
 #include "platform.c"
+/* The Audio Guarantee spine (firmware/src/audio_guarantee.h): on the device platform.c has
+ * already included it; on the computer (DINGHY_HOST) this include brings the pure-logic ring,
+ * ladder and plane helpers into THIS translation unit, so the engine below is the same source
+ * on both paths. The ladder never runs on the computer (no audio ISR), so the shed branch is
+ * dead there and host renders stay byte-invariant (spec AC-4). */
+#include "audio_guarantee.h"
 #if BOARD_SMK37
 #include "smk_wheel.h"
 #endif
@@ -44,12 +50,22 @@ static struct {
     int32_t amp;                                /* the level now: glides to gate, no clicks */
     uint32_t ph, age;
     uint8_t note;
+    /* Audio Guarantee Phase-1 (additive; zero on the computer path): a stolen or shed voice
+     * fades out over AG_KILL_FADE_FRAMES instead of being overwritten in place (F §3.D's
+     * unfaded-steal class, cured), and the note that stole it waits parked, committing at
+     * zero level -- a soft onset, no click. Writers per docs/RULES.md:38: the main loop
+     * parks (payload BEFORE the flags), the ISR engages/fades/commits; 32-bit stores are
+     * atomic, and a reader that sees a flag sees the payload written before it. */
+    volatile uint32_t kill;                     /* frames of fade-out left (0: not dying) */
+    volatile int32_t kill_amp;                  /* the level at kill time (payload of kill) */
+    volatile uint32_t pend;                     /* bit31 valid, bits8..15 vel, bits0..6 note (payload of park_inc/age) */
+    volatile uint32_t park_inc, park_age;       /* the parked note's step and age (payload of pend) */
 } voice[NV];
 static volatile int32_t wheel_q12;              /* the SMK-37's pitch wheel, 1/4096 semitone (MIDI's bend: kit_midi.h) */
 static volatile uint32_t click_on;              /* the click on the beat (the GLOBAL page) */
 static uint32_t click_left, click_wait, click_inc, click_ph, vib_ph;
 
-static int32_t sine(uint32_t ph)                /* a full cycle over 2^32 -> -32767..32767 (a refined parabola, ~0.1 %) */
+AG_RESIDENT static int32_t sine(uint32_t ph)                /* a full cycle over 2^32 -> -32767..32767 (a refined parabola, ~0.1 %) */
 {
     int32_t x = (int32_t)ph >> 16, ax = x < 0 ? -x : x, y, ay;
     y = (x * (32768 - ax)) >> 13;               /* 4x(1-|x|), Q15 */
@@ -58,8 +74,17 @@ static int32_t sine(uint32_t ph)                /* a full cycle over 2^32 -> -32
     return y > 32767 ? 32767 : y < -32767 ? -32767 : y;
 }
 
+/* The phase step, factored out (Audio Guarantee §1f): the 64-bit intermediate lives in its
+ * own noinline frame with the product consumed immediately -- the mul64 erratum's safe
+ * pattern (S §4.4, kmplngj), and it keeps the one 64-bit multiply out of the render loop's
+ * instruction stream. Arithmetic identical to the inline expression it replaces. */
+AG_RESIDENT static uint32_t ag_inc_scale(uint32_t inc, uint32_t scale)
+{
+    return (uint32_t)(((uint64_t)inc * scale) >> 16);
+}
+
 /* 24 times a quarter while the transport runs (kit_clock.h, in the ISR): a beat clicks, the bar's first one higher */
-static void app_tick(uint32_t tick, uint32_t ofs)
+AG_RESIDENT static void app_tick(uint32_t tick, uint32_t ofs)
 {
     if (tick % 24u || !click_on) return;
     click_wait = ofs;
@@ -78,10 +103,49 @@ static void all_off(void);
 #define MIDI_PANIC() all_off()
 #include "kit_midi.h"
 
-static void app_audio(int32_t *out, uint32_t n)
+/* ---- the sound (runs in the audio ISR: keep it short, no flash, no screen) ----
+ * Audio Guarantee Phase-1 (spec §2 P1b/P2): the ladder may ask for ONE voice faded out per
+ * half (ag_shed_take), and a note that arrives while every voice sounds is PARKED, not
+ * smashed into a sounding voice in place (F §3.D's unfaded-steal class, cured: the victim
+ * fades over AG_KILL_FADE_FRAMES ~ 1.5 ms -- no click on a bass -- and the parked note
+ * commits at zero level with the normal attack glide: a soft onset). Protocol per
+ * docs/RULES.md:38: the main loop writes payloads BEFORE flags (park_inc/park_age, then
+ * kill_amp/kill, pend LAST); the ISR validates a park across its payload read and commits
+ * it when no fade is running. kill is written by both sides but only ever as a countdown
+ * or a re-arm to AG_KILL_FADE_FRAMES: every interleaving converges (the fade ends at 0
+ * either way), and a note can never be lost -- pend persists until the ISR commits it.
+ * On the computer (DINGHY_HOST) the ladder never runs and nothing is ever parked:
+ * kill/pend stay 0 and every sample reduces to the base engine, bit for bit (AC-4). */
+
+/* P2 victim choice for THIS engine (spec §2 P1b): dinghy is flat 4-voice poly -- no parts,
+ * no MONO/LEGATO/UNISON leads to protect (those clauses bind richer engines; the obligation
+ * text lives in docs/APPS-INTERFACE.md). Quietest RELEASING voice first (it is already on
+ * its way out), else the OLDEST HELD voice; a voice already fading is never re-targeted. */
+AG_RESIDENT static void dinghy_shed_one(void)
+{
+    uint32_t v, r = 0xFFFFFFFFu, h = 0xFFFFFFFFu, best_rel = 0xFFFFFFFFu, best_hold = 0xFFFFFFFFu;
+    for (v = 0; v < NV; v++) {
+        if (voice[v].kill)
+            continue;                           /* already fading: leave it alone */
+        if (!voice[v].gate && voice[v].amp) {
+            if ((uint32_t)voice[v].amp < best_rel) { best_rel = (uint32_t)voice[v].amp; r = v; }
+        } else if (voice[v].gate) {
+            if (voice[v].age < best_hold) { best_hold = voice[v].age; h = v; }   /* oldest held */
+        }
+    }
+    v = r != 0xFFFFFFFFu ? r : h;
+    if (v == 0xFFFFFFFFu)
+        return;                                 /* nothing sounds: the shed is a no-op */
+    voice[v].kill_amp = voice[v].amp;           /* payload BEFORE the flag (RULES.md:38) */
+    voice[v].kill = AG_KILL_FADE_FRAMES;
+}
+
+AG_RESIDENT static void app_audio(int32_t *out, uint32_t n)
 {
     uint32_t v, i, scale;
     int32_t pitch, vol;
+    if (ag_shed_take(&ag_ring))
+        dinghy_shed_one();                      /* P2: the ladder asked for one faded voice-out */
     clock_audio(n);                             /* the transport first: its ticks for this block */
     pitch = bend_q12() + wheel_q12;
     vib_ph += 137130000u;                       /* the mod wheel's vibrato: 5.5 Hz (2^32 * 5.5 * 256 / 44100 a block) */
@@ -89,20 +153,54 @@ static void app_audio(int32_t *out, uint32_t n)
     scale = pitch_q16(pitch);
     vol = midi_vol_q15();
     for (v = 0; v < NV; v++) {
-        uint32_t ph = voice[v].ph, step = (uint32_t)(((uint64_t)voice[v].inc * scale) >> 16);   /* (int64 multiply: fine) */
+        uint32_t ph = voice[v].ph, kill = voice[v].kill, step;
+        const uint32_t k0 = kill;               /* the block-start snapshot: gates the writeback */
         int32_t amp = voice[v].amp, g = voice[v].gate;
-        if (!amp && !g)
+        int fade_done = 0;
+        if (!kill) {
+            uint32_t p = voice[v].pend;         /* a parked note commits HERE: payloads validated */
+            if (p & 0x80000000u) {
+                uint32_t pi = voice[v].park_inc, pa = voice[v].park_age;
+                if (voice[v].pend == p) {       /* stable across the payload read: commit it */
+                    voice[v].pend = 0;
+                    voice[v].inc = pi;
+                    voice[v].age = pa;
+                    voice[v].note = (uint8_t)(p & 0x7Fu);
+                    g = voice[v].gate = (int32_t)(((p >> 8) & 0x7Fu) * 90u);   /* 127 -> 11430: as play() */
+                    amp = 0;                    /* soft onset: the attack glide carries it up */
+                }
+            }
+        }
+        step = ag_inc_scale(voice[v].inc, scale);
+        if (!amp && !g && !kill)
             continue;                           /* silent: costs nothing */
         for (i = 0; i < n; i++) {
             int32_t s;
-            if (amp < g) { amp += 48; if (amp > g) amp = g; }        /* attack ~5 ms */
-            else if (amp > g) { amp -= 6; if (amp < g) amp = g; }    /* release ~45 ms */
+            if (kill) {
+                amp = ag_kill_fade_step(voice[v].kill_amp, kill);   /* linear fade to zero */
+                if (!--kill) {
+                    amp = 0;                    /* the closing frame renders AT ZERO: no step */
+                    fade_done = 1;
+                }
+            } else if (amp < g) { amp += 48; if (amp > g) amp = g; }        /* attack ~5 ms */
+            else if (amp > g) { amp -= 6; if (amp < g) amp = g; }           /* release ~45 ms */
             ph += step;
             s = (((sine(ph) * amp) >> 15) * vol) >> 15;
             out[2u * i] += s;                   /* L */
             out[2u * i + 1u] += s;              /* R */
+            if (fade_done)
+                break;                          /* the voice is done; a park commits next block */
         }
         voice[v].ph = ph;
+        if (k0)
+            voice[v].kill = kill;               /* countdown advanced (0: the fade completed).
+                                                   Gated on the block-start snapshot: a fade this
+                                                   block did NOT run never writes kill back, so
+                                                   an arm landing mid-block survives it. */
+        if (fade_done && !(voice[v].pend & 0x80000000u)) {
+            voice[v].gate = 0;                  /* shed with nothing waiting: the voice is done */
+            voice[v].note = 255;
+        }
         voice[v].amp = amp;
     }
     for (i = 0; i < n && click_left; i++) {     /* the click */
@@ -122,14 +220,37 @@ static const uint32_t INC_C9[12] = {            /* MIDI 120..131 (C9..B9); lower
     1153098554u, 1221665363u, 1294309365u, 1371273005u, 1452813141u, 1539201906u};
 static uint32_t ages, last_note = 255;
 
+/* Audio Guarantee Phase-1 (F §3.D cure): a note that arrives while EVERY voice sounds is no
+ * longer smashed into the oldest held voice in place (an unfaded steal: a click on every
+ * sustained note once polyphony is exceeded). It is PARKED on the victim: payloads first,
+ * the pend flag LAST (docs/RULES.md:38); the ISR fades the victim out (kill) and commits
+ * the park at zero level -- a soft onset. Scoring tiers below the held band (same-note
+ * retrigger, free/releasing) are UNCHANGED from the base engine, so whenever a voice is
+ * available the behaviour -- and every sample -- is bit-identical to before (spec AC-4).
+ * A dying voice (kill) sorts just above held: its contribution is already on its way out,
+ * so it is the best steal candidate and keeps fully-held voices ringing longer. */
 static void play(uint32_t note, uint32_t vel)
 {
     uint32_t v, pick = 0, best = 0xFFFFFFFFu;
     if (note > 127u || !vel) return;
-    for (v = 0; v < NV; v++) {                  /* the same note, else a free voice, else the oldest */
-        uint32_t score = voice[v].note == note && voice[v].gate ? 0u
+    for (v = 0; v < NV; v++) {                  /* the same note, else a free voice, else a dying one, else the oldest */
+        uint32_t score = voice[v].kill ? 0x60000000u + voice[v].age
+                       : voice[v].note == note && voice[v].gate ? 0u
                        : voice[v].gate ? 0x80000000u + voice[v].age : (uint32_t)voice[v].amp + 1u;
         if (score < best) { best = score; pick = v; }
+    }
+    if (best >= 0x60000000u) {                  /* every voice sounds: park, do not overwrite */
+        voice[pick].park_inc = INC_C9[note % 12u] >> (10u - note / 12u);   /* payloads ... */
+        voice[pick].park_age = ++ages;
+        if (!voice[pick].kill) {                /* arm the fade ONLY on a voice not already fading:
+                                                 * re-arming would swap kill_amp mid-fade and step
+                                                 * the level up -- an existing fade runs to zero. */
+            voice[pick].kill_amp = voice[pick].amp;      /* payload BEFORE the flag */
+            voice[pick].kill = AG_KILL_FADE_FRAMES;
+        }
+        voice[pick].pend = 0x80000000u | (vel << 8) | note;                /* ... the flag LAST */
+        last_note = note;
+        return;                                 /* the ISR finishes the fade, then commits the park */
     }
     voice[pick].note = (uint8_t)note;
     voice[pick].age = ++ages;
@@ -140,27 +261,37 @@ static void play(uint32_t note, uint32_t vel)
 static void stop(uint32_t note)
 {
     uint32_t v;
-    for (v = 0; v < NV; v++)
+    for (v = 0; v < NV; v++) {
         if (voice[v].note == note)
             voice[v].gate = 0;
+        if ((voice[v].pend & 0x80000000u) && (voice[v].pend & 0x7Fu) == note)
+            voice[v].pend = 0;                  /* the key is up: a park for it must never fire */
+    }
 }
 static void all_off(void)
 {
     uint32_t v;
-    for (v = 0; v < NV; v++)
+    for (v = 0; v < NV; v++) {
         voice[v].gate = 0;
+        voice[v].pend = 0;                      /* panic: nothing parked may fire afterwards */
+    }
 }
-static int quiet(void)                          /* nothing sounds, not even a release */
+static int quiet(void)                          /* nothing sounds, not even a release -- or a fade, or a park */
 {
     uint32_t v;
     for (v = 0; v < NV; v++)
-        if (voice[v].gate || voice[v].amp) return 0;
+        if (voice[v].gate || voice[v].amp || voice[v].kill || (voice[v].pend & 0x80000000u)) return 0;
     return 1;
 }
 
 #include "kit_link.h"                           /* the FM-1 as the VIBE FM's controller */
 #include "kit_mirror.h"                         /* FM-1 Mirror: the screen on a computer */
 #define BACKUP_STOP() (all_off(), clock_stop())
+#define BACKUP_ERASE_GATE() ag_erase_gate_wait() /* C4/AC-7 routing: the backup page's erases wait
+                                                     for a true-silence moment, bounded (docs/APPS-
+                                                     INTERFACE.md). The kit's default is a no-op so
+                                                     host tests and forks that do not link platform.c
+                                                     still build; THIS engine binds the real gate. */
 #include "kit_backup.h"                         /* the backup page: settings, blobs, slots to a file and back */
 
 /* ---- what survives a power-off (add yours, up to SECTOR_MAX bytes) */
@@ -434,8 +565,12 @@ static void app_main(void)
         if ((st = (uint32_t)(oct + 2) | (uint32_t)set.ch << 4) != status_drawn) { status_drawn = st; draw_status(oct, set.ch); }
         idle_ok = 0;
 
-        if (dirty && quiet() && !clk_run && fm1_ms - t_change > 2000u) {   /* 2 s after the change, silent and stopped (an
-                                                 * erase stalls the sound and the clock) */
+        if (dirty && quiet() && !clk_run && output_silent() && fm1_ms - t_change > 2000u) {   /* 2 s after the change, silent and stopped (an
+                                                 * erase stalls the sound and the clock). quiet() is the
+                                                 * engine's word; output_silent() the platform's: ~300 ms
+                                                 * of CONFIRMED true silence on the served output (tails
+                                                 * and releases included -- obervave#18), trivially true
+                                                 * before the audio system exists. Both must agree. */
             set_check();
             settings_save(&set, sizeof set);
             dirty = 0;

@@ -54,7 +54,10 @@ SDK_SHA256 = {
     "cfg/eq_cfg_hw.bin": "41167491bffed4651750719c973d2758adeb9021a5670d02d6a53c85ed80ea7d",
 }
 
+RESIDENCY = FW / "audio_residency.list"   # Audio Guarantee Phase-1 SRAM carve contract (owner Q1=(a), 2026-12-23)
+AUDIO_CAP = 32 * 1024                     # the owner-approved initial carve ceiling; EXP-1 may revisit, never silently
 BOARD = "fm1"                       # fm1 (default) or smk37: BOARD env or --board
+MODEL = "pro"                       # smk37 model name (pro/elite/mke): identity + loader record
 # STANDALONE IDENTITY — owner-chosen family FM-1_07x per docs/APPS-INTERFACE.md
 # §decision-log (decision 2026-12-23: dev FM-1_070, releases FM-1_07Y; evidence: all
 # ten minors 070-079 verified FREE on the live hub catalog — SubFM-1-sys
@@ -178,6 +181,143 @@ def build_loader():
 
 # ---- app
 
+def fw_ld_script(no_carve):
+    """Return the linker script path for this build. Real builds use firmware/app.ld UNCHANGED
+    (zero divergence -- the Audio Guarantee carve lives in the committed script). For the
+    AG_NO_CARVE=1 negative control we hand ld a copy with the .audio_text block removed, so the
+    link never references _at_start/_at_end/_at_load (fm1_guard.h and platform.c gate those reads
+    on AG_RESIDE, which this build does not define) and the RESIDENCY CHECK -- not a stray
+    LOADADDR-of-a-discarded-section error -- is what fails the build loudly."""
+    if not no_carve:
+        return FW / "app.ld"
+    txt = (FW / "app.ld").read_text()
+    stripped = re.sub(r"[ \t]*/\*AUDIO_TEXT\*/\n"                      # the marker comment
+                     r"[ \t]*\.audio_text[^\n]*\n"                     # the section body
+                     r"[ \t]*_at_load[^\n]*\n", "", txt)
+    if stripped == txt:
+        raise SystemExit("app.ld: the /*AUDIO_TEXT*/ carve block was not found to strip "
+                         "(AG_NO_CARVE negative control needs it)")
+    ld = OUT / "app_nocarve.ld"
+    ld.write_text(stripped)
+    return ld
+
+
+def residency_list():
+    """The build-enforced SRAM-residency contract (owner decision Q1=(a), AUDIO-GUARANTEE-SPEC.md
+    §2 Phase 1f): one function name per line, # comments and blanks ignored. Empty/stale lists are
+    a BUILD FAILURE, never a silent pass -- an empty list means the carve was abandoned, and a
+    stale one means a renamed/inlined-away function the engine still calls from the hot path."""
+    if not RESIDENCY.exists():
+        raise SystemExit(f"residency: {RESIDENCY} is missing -- the Audio Guarantee carve contract "
+                         f"is mandatory (owner Q1=(a)); refusing to build without it")
+    names = []
+    for ln in RESIDENCY.read_text().splitlines():
+        s = ln.split("#", 1)[0].strip()
+        if s:
+            names.append(s)
+    if not names:
+        raise SystemExit(f"residency: {RESIDENCY} names ZERO functions -- an empty residency list "
+                         f"fails the build by design (Q1=(a): the carve must carry the engine hot "
+                         f"path). Restore the provisional list or land EXP-1 data first.")
+    return names
+
+
+def residency_check(syms, at_dis, listed):
+    """Enforce the residency contract against the LINKED image. Four loud failures, each naming
+    the offender: (1) a listed function whose symbol is absent or lands OUTSIDE .audio_text
+    (renamed / inlined away / mark dropped); (2) an AG_RESIDENT-marked symbol absent from the
+    list (set equality -- a mark with no contract entry); (3) resident code calling into XIP or
+    chip ROM (the melodee-style rejection: the flash driver runs with the flash busy, so a call
+    out of SRAM into XIP would stall the audio ISR mid-render); (4) a non-empty carve over the
+    owner-approved cap. Returns (errors, notes)."""
+    errors, notes = [], []
+
+    def symaddr(name):
+        m = re.search(r"^([0-9a-f]+)\s+\w\s+\S+\s+\S+\s+" + re.escape(name) + r"$", syms, re.M)
+        if not m:   # tolerate objdump -t column variance: fall back to the loose builder form
+            m = re.search(r"^([0-9a-f]+) .*[\t ]" + re.escape(name) + r"$", syms, re.M)
+        return int(m.group(1), 16) if m else None
+
+    at_start, at_end = symaddr("_at_start"), symaddr("_at_end")
+    placed = {}     # name -> addr for every symbol the linker put INSIDE .audio_text
+    if at_start is not None and at_end is not None and at_end > at_start:
+        hexre = re.compile(r"^[0-9a-f]+$")
+        idre = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+        for ln in syms.splitlines():            # tolerant objdump -t parse: <addr> .. <name>,
+            parts = ln.split()                  # whatever the column layout; membership decided
+            if len(parts) < 4 or not hexre.match(parts[0]):   # by ADDRESS RANGE, not by column
+                continue
+            nm = parts[-1]
+            if not idre.match(nm) or nm.startswith("_"):
+                continue                        # _at_start & kin live AT the bounds, not in it
+            a = int(parts[0], 16)
+            if at_start <= a < at_end:
+                placed[nm] = a
+    carve_bytes = (at_end - at_start) if (at_start is not None and at_end is not None) else 0
+
+    # (1)+(2) set equality between the contract list and what actually resides
+    missing = [n for n in listed if n not in placed]
+    unlisted = sorted(set(placed) - set(listed))
+    if missing:
+        errors.append(f"residency: {len(missing)} listed function(s) did NOT land in .audio_text "
+                      f"(renamed? inlined away? AG_RESIDENT mark dropped?): {', '.join(missing[:8])}"
+                      + (" ..." if len(missing) > 8 else ""))
+    if unlisted:
+        errors.append(f"residency: {len(unlisted)} AG_RESIDENT-marked symbol(s) are NOT in "
+                      f"audio_residency.list (set equality required): {', '.join(unlisted[:8])}")
+    if carve_bytes > AUDIO_CAP:
+        errors.append(f"residency: .audio_text is {carve_bytes} B, over the owner-approved cap "
+                      f"{AUDIO_CAP} B (Q1=(a)) -- trim the list or renegotiate the cap with the owner")
+    if not placed and listed:
+        errors.append(f"residency: .audio_text is EMPTY/absent but the list names {len(listed)} "
+                      f"function(s) -- the carve is disabled (AG_NO_CARVE=1?) or every mark went "
+                      f"inert; a non-empty contract with an empty section fails the build by design")
+
+    # (3) melodee-style rejection: no control flow from resident SRAM code into XIP or chip ROM
+    if at_dis:
+        xip_lo, rom_lo, rom_hi = 0x02000000, 0xFFC00000, 0xFFD00000
+        for ln in at_dis.splitlines():
+            mm = LINE.match(ln)
+            if not mm:
+                continue
+            body = mm.group(3)
+            if not re.search(r"\bcall\b|\bjal\b|\bba\b|\bbl\b", body):
+                continue
+            for v in re.findall(r"<[^:>]*:\s*([0-9a-f]+)\s*>", body):
+                val = int(v, 16) & 0xFFFFFFFF
+                if (xip_lo <= val < xip_lo + 0x100000) or (rom_lo <= val < rom_hi):
+                    errors.append(f"residency: resident code calls into {'XIP' if val < rom_lo else 'ROM'} "
+                                  f"{val:#010x} -- SRAM code must not transfer control into flash "
+                                  f"(it runs while the flash is busy): {body.strip()[:72]}")
+                    break
+    notes.append(f"residency: {len(placed)}/{len(listed)} listed functions resident in .audio_text "
+                 f"({carve_bytes} B of {AUDIO_CAP} B cap); no XIP/ROM calls from SRAM code"
+                 if not errors else f"residency: FAILED ({len(errors)} problem(s))")
+    return errors, notes
+
+
+def layout_dump(syms, img_len, hdr):
+    """Write build/layout.json: the audio-path section addresses/sizes + the key symbol values,
+    so tools/check_layout_canary.py can hash placement across builds and FAIL on an undocumented
+    shift (the JIANT 0.9.10 lesson: a +6 KB relayout silently moved XIP render code and cost
+    94 % load). Pure observation -- never fails the build itself."""
+    import json
+    def symaddr(name):
+        m = re.search(r"^([0-9a-f]+) .*[\t ]" + re.escape(name) + r"$", syms, re.M)
+        return int(m.group(1), 16) if m else None
+    sections = {}
+    for ln in hdr.splitlines():                       # pi32v2 objdump -h: Idx Name Size Address Types
+        p = ln.split()
+        if len(p) >= 4 and p[1].startswith(".") and re.fullmatch(r"[0-9a-f]+", p[2]):
+            sections[p[1]] = [int(p[2], 16), int(p[3], 16), " ".join(p[4:])]
+    doc = {"board": BOARD, "model": MODEL, "image_bytes": img_len, "sections": sections,
+           "symbols": {n: symaddr(n) for n in
+                       ("_etext", "_rt_start", "_rt_end", "_at_start", "_at_end", "_data_start",
+                        "_bss_end", "_pool_start", "_pool_end", "_ustack_lo", "_sstack_top",
+                        "app_audio", "sine", "fm1_alnk0_irq")}}
+    (OUT / "layout.json").write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
+
+
 def build_app():
     flags = [*CFLAGS, *BOARD_DEFS[BOARD], "-Ifirmware/hal", "-Ifirmware/src", "-Ifirmware/gen", f'-DFELUCCA_ID="{PRODUCT}"',
              f'-DAPP_VER="{VERSION or "0.0"}"']
@@ -186,13 +326,19 @@ def build_app():
             raise SystemExit("DATA_FAMILY: 1..7 of A-Z 0-9")
         flags.append(f'-DDATA_FAMILY="{DATA_FAMILY}"')
     flags += os.environ.get("DINGHY_DEFS", "").split()   # (a test build: DINGHY_DEFS=-DFELUCCA_UAC=0 ./build.sh)
+    no_carve = os.environ.get("AG_NO_CARVE") == "1"
+    if not no_carve:
+        flags.append("-DAG_RESIDE=1")       # the SRAM carve is ON by default (owner decision Q1=(a)).
+                                            # AG_NO_CARVE=1 is the NEGATIVE-CONTROL knob only: the marks go
+                                            # inert and the residency check below must then fail the build
+                                            # LOUDLY (proof ladder, spec §3) -- it is not a shipping option.
     cmds = [("cc", "-c", FW / "crt0.S", "-o", OUT / "crt0.o"),
             ("cc", "-c", FW / "hal" / "fm1_vec.S", "-o", OUT / "fm1_vec.o"),
             ("cc", "-c", FW / "hal" / "fm1_isr.S", "-o", OUT / "fm1_isr.o"),
             ("cc", *flags, "-c", FW / "src" / "dinghy.c", "-o", OUT / "dinghy.o")]
     tc_all(*cmds)
     elf = OUT / "dinghy.elf"
-    ld = FW / "app.ld"
+    ld = fw_ld_script(no_carve)
     if APP_SLOT != 0x8DFBC:          # another board's app slot (SMK-37): the same script, its XIP length
         txt = ld.read_text()
         if txt.count("LENGTH = 0x8DFBC") != 1:
@@ -201,21 +347,35 @@ def build_app():
         ld.write_text(txt.replace("LENGTH = 0x8DFBC", f"LENGTH = {APP_SLOT:#X}".replace("0X", "0x")))
     tc("pi32v2/bin/ld", "--gc-sections", "-e", "_start", "-T", ld, OUT / "crt0.o", OUT / "fm1_vec.o",
        OUT / "fm1_isr.o", OUT / "dinghy.o", "-o", elf)
-    for sect in ("text.bin", "data.bin", "ramtext.bin"):
+    for sect in ("text.bin", "data.bin", "ramtext.bin", "audiotext.bin"):
         (OUT / sect).unlink(missing_ok=True)
-    *_, syms, dis, rt = tc_all(("common/bin/objcopy", "-O", "binary", "-j", ".text", elf, OUT / "text.bin"),
-                               ("common/bin/objcopy", "-O", "binary", "-j", ".data", elf, OUT / "data.bin"),
-                               ("common/bin/objcopy", "-O", "binary", "-j", ".ram_text", elf, OUT / "ramtext.bin"),
-                               ("common/bin/objdump", "-t", elf),
-                               ("common/bin/objdump", "-d", elf),
-                               ("common/bin/objdump", "-d", "-j", ".ram_text", elf))
+    *_, syms, dis, rt, hdr = tc_all(("common/bin/objcopy", "-O", "binary", "-j", ".text", elf, OUT / "text.bin"),
+                                    ("common/bin/objcopy", "-O", "binary", "-j", ".data", elf, OUT / "data.bin"),
+                                    ("common/bin/objcopy", "-O", "binary", "-j", ".ram_text", elf, OUT / "ramtext.bin"),
+                                    ("common/bin/objdump", "-t", elf),
+                                    ("common/bin/objdump", "-d", elf),
+                                    ("common/bin/objdump", "-d", "-j", ".ram_text", elf),
+                                    ("common/bin/objdump", "-h", elf))
     (OUT / "dinghy.dis").write_text(dis)
+    # .audio_text (the Audio Guarantee carve): extracted and checked only when the linker
+    # actually placed it -- an empty build (AG_NO_CARVE=1, marks inert) leaves no section,
+    # and the residency check then fails loudly instead of passing vacuously.
+    at_cols = [ln.split() for ln in hdr.splitlines() if len(ln.split()) > 2 and ln.split()[1] == ".audio_text"]
+    at = ""
+    if at_cols and int(at_cols[0][2], 16):
+        tc("common/bin/objcopy", "-O", "binary", "-j", ".audio_text", elf, OUT / "audiotext.bin")
+        at = tc("common/bin/objdump", "-d", "-j", ".audio_text", elf)
+        (OUT / "audiotext.dis").write_text(at)
 
     def symv(name):
         return int(re.search(r"^([0-9a-f]+) .*\s" + name + r"$", syms, re.M).group(1), 16)
     img = bytearray((OUT / "text.bin").read_bytes())
-    # .ram_text and .data follow .text at their load addresses; crt0 copies them by words
-    for sect, lname in (("ramtext.bin", "_rt_load"), ("data.bin", "_data_load")):
+    # .ram_text, .audio_text and .data follow .text at their load addresses; crt0 copies them by words
+    pairs = [("ramtext.bin", "_rt_load")]
+    if at_cols and int(at_cols[0][2], 16):
+        pairs.append(("audiotext.bin", "_at_load"))
+    pairs.append(("data.bin", "_data_load"))
+    for sect, lname in pairs:
         load = symv(lname)
         if load % 4:
             raise SystemExit(f"{lname} {load:#x} is not word aligned")
@@ -227,7 +387,7 @@ def build_app():
             img += blob
     img += b"\xff" * (-len(img) % 4)
     (OUT / "dinghy.bin").write_bytes(img)
-    return bytes(img), syms, dis, rt
+    return bytes(img), syms, dis, rt, at
 
 
 def check(img, syms, dis, rt):
@@ -309,7 +469,7 @@ def mmio_check():
 
 
 def main():
-    global PRODUCT, VERSION, BOARD, APP_SLOT
+    global PRODUCT, VERSION, BOARD, APP_SLOT, MODEL
     ap = argparse.ArgumentParser()
     ap.add_argument("--release", metavar="X.Y", help="release build: identity FM-1_07Y, version string X.Y")
     ap.add_argument("--board", choices=sorted(BOARD_PREFIX), default=None,
@@ -324,6 +484,7 @@ def main():
     model = (a.model or os.environ.get("MODEL") or "pro").lower()
     if model not in MODELS or (model != "pro" and BOARD != "smk37"):
         raise SystemExit(f"MODEL={model}: pro, elite or mke, with BOARD=smk37")
+    MODEL = model                             # (board, model) keys the layout canary's baseline
     fm1pkg_make.set_board(BOARD)
     APP_SLOT = fm1pkg_make.APP_SLOT
     suffix = "" if BOARD == "fm1" else "-" + BOARD
@@ -345,13 +506,44 @@ def main():
         if hashlib.sha256(fm1pkg_make.sdk_file(rel)).hexdigest() != sha:
             print(f"warning: SDK {rel} differs from AC79NN_SDK_V1.2.1; the package will not match the reference")
     OUT.mkdir(parents=True, exist_ok=True)
+    listed = residency_list()                    # (fails BEFORE any compile on an empty/missing list)
     ota = build_loader()
-    img, syms, dis, rt = build_app()
+    img, syms, dis, rt, at = build_app()
     errors, notes = check(img, syms, dis, rt)
+    res_errors, res_notes = residency_check(syms, at, listed)
+    errors += res_errors
+    notes += res_notes
+    layout_dump(syms, len(img), tc("common/bin/objdump", "-h", OUT / "dinghy.elf"))
     hal_err = mmio_check()
     errors += hal_err
     if not hal_err:
         notes.append("register access: hal/ only (src/, loader/ clean)")
+    for tool in ("mul64_audit.py", "check_pool_headroom.py"):   # AC-9 gates, shipped with Phase 1:
+        r = subprocess.run([sys.executable, str(SRC / "tools" / tool), "--build", str(OUT)],
+                           capture_output=True, text=True)      # they read build/ artifacts only;
+        for ln in (r.stdout + r.stderr).splitlines():           # a failure here is a build failure.
+            print(("  ok   " if r.returncode == 0 else "  FAIL ") + ln)
+        if r.returncode:
+            errors.append(f"{tool}: exited {r.returncode}")
+    # Layout canary (AC-9, spec §1f -- the JIANT 0.9.10 lesson): placement of the audio-path
+    # sections/symbols must not shift without a recorded, reviewed baseline update. Bootstrap
+    # mode records the first geometry per (board, model); afterwards an undocumented shift
+    # fails the build loudly, naming every moved entry.
+    # Skipped for non-canonical configurations that intentionally reshape the image (lab
+    # profiler builds grow .noinit; AG_NO_CARVE is a negative control; extra DINGHY_DEFS are
+    # test knobs) -- the canary gates SHIPPING geometry, not experiments.
+    canary_ok = (os.environ.get("AG_AUDIO_PROFILE") != "1"
+                 and os.environ.get("AG_NO_CARVE") != "1"
+                 and not os.environ.get("DINGHY_DEFS"))
+    if canary_ok:
+        r = subprocess.run([sys.executable, str(SRC / "tools" / "check_layout_canary.py"),
+                            "--build", str(OUT)], capture_output=True, text=True)
+        for ln in (r.stdout + r.stderr).splitlines():
+            print(("  ok   " if r.returncode == 0 else "  FAIL ") + ln)
+        if r.returncode:
+            errors.append(f"check_layout_canary.py: exited {r.returncode} (undocumented layout shift)")
+    else:
+        print("  ok   check_layout_canary: skipped (non-canonical config: lab/test/negative-control build)")
     for n in notes:
         print("  ok   ", n)
     for e in errors:

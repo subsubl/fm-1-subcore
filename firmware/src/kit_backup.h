@@ -26,6 +26,13 @@
 #ifndef BACKUP_STOP
 #define BACKUP_STOP() ((void)0)
 #endif
+/* Audio Guarantee C4 (docs/APPS-INTERFACE.md): optional hook run before EVERY erase this page
+ * performs -- engines that link platform.c bind it to the platform's bounded silent-moment
+ * gate ("erase waits for STOP while playing", SLOOP3 3.4.3). Default: no-op, so host tests and
+ * forks without the platform still build and behave exactly as before (additive-only rule). */
+#ifndef BACKUP_ERASE_GATE
+#define BACKUP_ERASE_GATE() ((void)0)
+#endif
 
 #if defined(DINGHY_HOST) && !defined(KIT_BACKUP_TEST)   /* the host keeps its storage in RAM: no flash to back up */
 static int backup_poll(void) { return 0; }
@@ -126,6 +133,7 @@ static uint32_t bk_handle(const uint8_t *p, uint32_t n, int *reboot)
         w += bk_put_addr(bk_out + w, at);
         if ((at & 0xFFFu) || !bk_in_region(at, 0x1000u)) { bk_out[w++] = 1; break; }
         if (!bk_lock) { bk_lock = 1; bk_drawn = 0; BACKUP_STOP(); }
+        BACKUP_ERASE_GATE();               /* C4: bounded wait for a true-silence moment */
         fm1_wdt_feed();
         { uint32_t took; rc = flash_ok ? fl_erase4k(at, &took) : -1; }
         bk_out[w++] = rc ? 2u : 0u;
