@@ -1,4 +1,5 @@
-# Dinghy: build the packages on GitHub, run the host tests, and on a tag vX.Y publish the release with a build
+# Dinghy: build the packages on GitHub, run the host tests, and on a tag subcore-vX.Y[.Z] (the base's semver style;
+# a legacy vX.Y[.Z] still works) publish the release with a build
 # attestation (actions/attest-build-provenance): the Firmware Hub shows "Built from source" for exactly these files.
 # The JieLi toolchain comes from pkgman.jieliapp.com (tools/get_toolchain.sh), the AC79 SDK from gitee.com, as in
 # sloopDX's and OberVave's workflows. Run by hand (workflow_dispatch) for a test build without a release.
@@ -6,7 +7,7 @@ name: release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', 'subcore-v*']
   workflow_dispatch:
 
 jobs:
@@ -52,7 +53,14 @@ jobs:
       - name: Release packages (tags only)
         if: github.ref_type == 'tag'
         run: |
-          V="${GITHUB_REF_NAME#v}"
+          # subcore-vX.Y[.Z] is the base's tag style; legacy vX.Y[.Z] still accepted.
+          # build.py --release takes X.Y[.Z][-suffix]: identity = board prefix + minor digit.
+          T="$GITHUB_REF_NAME"
+          case "$T" in
+            subcore-v[0-9]*) V="${T#subcore-v}" ;;
+            v[0-9]*)         V="${T#v}" ;;
+            *) echo "::error title=Unrecognized tag::$T is neither subcore-vX.Y nor vX.Y"; exit 1 ;;
+          esac
           BOARD=smk37 sh build.sh --release "$V"
           BOARD=smk37 MODEL=elite sh build.sh --release "$V"
           BOARD=smk37 MODEL=mke sh build.sh --release "$V"
