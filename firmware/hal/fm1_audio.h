@@ -27,7 +27,31 @@
 #define FM1_ALNK_LEN (*(volatile uint16_t *)(FM1_ALNK + 0x20u))
 #define FM1_CLK_CON2 (*(volatile uint32_t *)0x10014u)
 #define FM1_IOMAP_CON5 (*(volatile uint32_t *)0x51030u)
+/* Audio PLL check (T1.6 boot clock discipline, S §7.4.5 [H] D7): the stock audio PLL under
+ * M-VAVE's firmware and the m-bootloader, as felucca-bsp's fm1_audio_init_checked verifies it
+ * (boards/fm1/fm1_audio.h:45-51, MPL-2.0, Kerem Kilic / Leo Kuroshita -- attribution per this
+ * repo's LICENSING practice for synced bits). CON1 compares under 0x07FFFFFF because its top
+ * bits need not read back the same. Unknown configuration -> refuse to start rather than
+ * promise a rate nobody verified: deadlines computed at one clock on a unit running another
+ * are fiction. The probe value lands in the telemetry block (ag_dbg.audio_clk) for the
+ * post-mortem; EXP-7 measures PLL-under-clock on real hardware. */
+#define FM1_AUDIO_PLL_CON0 (*(volatile uint32_t *)0x119A0u)
+#define FM1_AUDIO_PLL_CON1 (*(volatile uint32_t *)0x119A4u)
+#define FM1_AUDIO_PLL_STOCK0 0x45400203u
+#define FM1_AUDIO_PLL_STOCK1 0x3F503026u
+#define FM1_AUDIO_PLL_CON1_MASK 0x07FFFFFFu
 #define FM1_AUDIO_HALF 0x80u      /* CON2 pending: a half buffer is free */
+
+/* 1 = the audio PLL reads stock; 0 = unknown -> the caller must not promise this rate. */
+FM1_INLINE int fm1_audio_clock_stock(void)
+{
+    return FM1_AUDIO_PLL_CON0 == FM1_AUDIO_PLL_STOCK0 &&
+           (FM1_AUDIO_PLL_CON1 & FM1_AUDIO_PLL_CON1_MASK) ==
+               (FM1_AUDIO_PLL_STOCK1 & FM1_AUDIO_PLL_CON1_MASK);
+}
+/* the raw probe value, for the telemetry post-mortem (ag_dbg.audio_clk): a unit that refused
+ * to start says HERE what its bootloader actually left running. */
+FM1_INLINE uint32_t fm1_audio_pll_con0(void) { return FM1_AUDIO_PLL_CON0; }
 
 static void fm1__pc_out(uint32_t bit, int v)   /* codec control lines on PC0/1/2/6 */
 {

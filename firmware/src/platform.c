@@ -76,6 +76,17 @@ static void fm1_led_key_glow(uint32_t id, int on)   /* as fm1_led_key, the dim l
 #include "fm1_adc.h"                            /* (SMK: smk_input.h stands in, MASTER = K1) */
 #endif
 #include "bootguard.h"
+/* Audio Guarantee Phase-1 spine (firmware/src/audio_guarantee.h): the render-ahead mirror ring,
+ * the declared P1-P4 underrun ladder, deadline telemetry and the tail-aware silent-moment save
+ * gate. Pure logic; the audio ISR below is its only device caller, and the app's app_audio()
+ * contract is untouched (spec §2 Phase 1a). AG_TICKS_REF feeds the optional lab profiler
+ * (AG_AUDIO_PROFILE, OFF in production -- melodee AUDIO_LAB_GUARDED doctrine, learn-from-13
+ * study §1.7); the spec-mandated counters stay unconditional (AC-5's late=0-class CI gate lands
+ * in Phase 2 over the stressed matrix: SPEC WINS over guard-everything telemetry). */
+#define AG_TICKS_REF() fm1_ticks()
+#include "audio_guarantee.h"
+#include "master_gain.h"          /* the G4/C5 master-gain glide primitive (obervave 3.7 port) */
+#include "ag_resident.h"          /* AG_RESIDENT marks are inert without -DAG_RESIDE=1 (host-safe) */
 
 #ifndef APP_NAME
 #define APP_NAME "DINGHY"
@@ -159,11 +170,34 @@ static void ota_idle(void)
     if (recovery_active) recovery_poll();
 }
 static int ota_in_area(uint32_t off, uint32_t n) { return FL_IN(off, n, OTA_AREA, OTA_AREA + OTA_AREA_LEN); }
+/* The bounded silent-moment wait every erase/save routes through (spec §2 P1d, AC-7/C4;
+ * SLOOP3 3.4.3 doctrine: "erase waits for STOP while playing"). Feeds the watchdog AND the
+ * silent gate itself while blocking -- the main loop is stopped here, so nothing else feeds
+ * it. Past AG_SAVE_WAIT_MS the event is COUNTED (forced_erases) and the caller PROCEEDS:
+ * a stuck engine can defer an erase, never brick an update. 1 = silent reached. */
+static int ag_erase_gate_wait(void)
+{
+    static uint32_t spoke_seen;
+    uint32_t t0 = fm1_ms;
+    while (!output_silent()) {
+        uint32_t seq = ag_spoke_seq;
+        ag_silent_feed(fm1_ms, (seq != spoke_seen) | (uint32_t)AUDIO_TAIL_BUSY());
+        spoke_seen = seq;
+        fm1_wdt_feed();
+        if (fm1_ms - t0 >= AG_SAVE_WAIT_MS) {
+            ag_dbg.forced_erases++;
+            return 0;
+        }
+        fm1_delay_ms(1);
+    }
+    return 1;
+}
 static int ota_erase(uint32_t off)
 {
     uint32_t took;
     if (!ota_in_area(off, 0x1000u) || (off & 0xFFFu))
         return -8;
+    ag_erase_gate_wait();                      /* C4: staging erases wait for a true-silence moment */
     return fl_erase4k(off, &took);
 }
 static int ota_prog(uint32_t off, const void *p, uint32_t n)
@@ -223,6 +257,7 @@ static int area_save(uint32_t at, uint32_t sectors, uint32_t magic, const void *
     if (!flash_ok || n > sectors * 0x1000u - sizeof h)
         return -1;
     h[2] = crc32(p, n);
+    ag_erase_gate_wait();                      /* C4/AC-7: settings/blob/slot saves wait for silence */
     for (k = 0; k < sectors; k++) {
         fm1_wdt_feed();                         /* (~50 ms an erase) */
         if ((rc = fl_erase4k(at + k * 0x1000u, &took)) != 0)
@@ -268,6 +303,7 @@ static void smk_owner_check(void)
         ours &= tag[i] == want[i];
     if (ours)
         return;
+    ag_erase_gate_wait();                      /* (boot era: trivially silent; routed for the audit) */
     fl_erase4k(SETTINGS_AT, &took);
     for (i = 0; i < NBLOB; i++) {
         fm1_wdt_feed();                         /* (~50 ms an erase) */
@@ -315,6 +351,11 @@ void fm1_timer5_irq(void)
 {
     static uint32_t sub, owed, last, acc;
     uint32_t t0 = fm1_ticks(), usb_due = sub % 5u == 0u;
+    uint8_t was_in = in_audio;                      /* nested-tick accounting (Felucca t5_nested,
+                                                       S §5.4.2): TIMER5 adds its own duration
+                                                       whenever it fires inside a render window;
+                                                       the audio ISR takes differences of the
+                                                       monotonic total, so nothing is lost */
     fm1_timer5_ack();
     fm1_input_tick();
     acc += t0 - last;
@@ -340,11 +381,21 @@ void fm1_timer5_irq(void)
         uart_midi_poll();
 #endif
     owed = 0;
+    if (was_in) {
+        uint32_t d = fm1_ticks() - t0;
+        ag_t5_total += d;
+        ag_prof_add(AG_SP_T5_NEST, d);
+    }
     return;
 #endif
     if (in_audio) {
         if (usb_due)
             UAC_ONLY(uac_service());
+        if (was_in) {
+            uint32_t d = fm1_ticks() - t0;
+            ag_t5_total += d;
+            ag_prof_add(AG_SP_T5_NEST, d);
+        }
         return;
     }
     if (owed & 1u)
@@ -354,6 +405,11 @@ void fm1_timer5_irq(void)
         uart_midi_poll();
 #endif
     owed = 0;
+    if (was_in) {
+        uint32_t d = fm1_ticks() - t0;
+        ag_t5_total += d;
+        ag_prof_add(AG_SP_T5_NEST, d);
+    }
 }
 extern void isr_timer5(void);
 
@@ -366,27 +422,72 @@ static void app_main(void);
 void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) */
 {
     uint8_t p;
+    uint32_t t0, snap, all, nested, verdict, spoke_at;
     in_audio = 1;
+    ag_dbg.in_audio = 1;
+    t0 = fm1_ticks();                           /* deadline instrument (ii): visit start */
     p = fm1_audio_pending();
     fm1_audio_ack_aux(p);
     if (p & FM1_AUDIO_HALF) {
-        int32_t *o = &abuf[fm1_audio_free_half() * HALF_WORDS];
+        int32_t *slot, *o;
         uint32_t i, b;
+        snap = fm1_audio_free_half();           /* instrument (i): snapshot before the render */
+        AG_SPAN_START(t_visit);
+        slot = ag_ring_render_slot(&ag_ring);
         for (i = 0; i < HALF_WORDS; i++)
-            o[i] = 0;
+            slot[i] = 0;                        /* zeroed-Q15 contract, into the RING SLOT ... */
         UAC_ONLY(uac_render_start());
-        app_audio(o, HALF_FRAMES);
-        for (i = 0; i < HALF_WORDS; i++) {
-            int32_t v = (o[i] * master_q12) >> 12;
-            o[i] = v > 32767 ? 32767 : v < -32767 ? -32767 : v;
+        AG_SPAN_START(t_render);
+        AG_FAR(app_audio)(slot, HALF_FRAMES);   /* ... identical signature and semantics (AC-4).
+                                                   AG_FAR: XIP->SRAM is beyond the 23-bit call
+                                                   range; the volatile-slot indirection is the
+                                                   platform's fl_far() precedent (ag_resident.h). */
+        AG_SPAN_END(AG_SP_RENDER, t_render);
+        all = fm1_ticks() - t0;                 /* whole visit so far: the DEADLINE figure */
+        nested = ag_t5_delta();                 /* TIMER5's own time inside this window */
+        ag_tel_late(&ag_dbg, fm1_audio_free_half() != snap, all);   /* ONE late counter, both
+                                                     instruments OR-ed in (S §7.2; imperfect by
+                                                     construction -- pending bits coalesce) */
+        ag_tel_half(&ag_dbg, all, nested);      /* max_us keeps the nested time; load figures drop it */
+        verdict = ag_visit_end(&ag_ring, &ag_dbg, all > AG_HALF_TICKS, t0);
+        ag_prof_hist(all);
+        o = &abuf[snap * HALF_WORDS];           /* the FREE half this visit owns */
+        if (verdict == AG_SERVE_SILENCE) {
+            AG_SPAN_START(t_silence);
+            for (i = 0; i < HALF_WORDS; i++)
+                o[i] = 0;                       /* P3/P4: zeros into the free half, BEFORE ack */
+            spoke_at = 0;                       /* (sanctioned overload response, S §7.2 item 5) */
+            AG_SPAN_END(AG_SP_SILENCE, t_silence);
+        } else {
+            const int32_t *src = ag_ring_serve_src(&ag_ring);
+            AG_SPAN_START(t_copy);
+            for (i = 0; i < HALF_WORDS; i++)
+                o[i] = src[i];                  /* slot -> free DMA half, SAME visit: nominal
+                                                   speaker latency unchanged (spec §2 P1a) */
+            ag_ring_reentry_apply(&ag_ring, o); /* faded re-entry ramp (>= 2 ms) when armed */
+            AG_SPAN_END(AG_SP_COPY, t_copy);
+            AG_SPAN_START(t_master);
+            {   /* MASTER stage: per-sample glide across the half (obervave 3.7 lineage, G4/C5;
+                 * steady gain == the old (o * gain) >> 12 exactly -- port test proves it) */
+                static int32_t master_last = 2048;
+                int32_t m = master_q12;
+                master_gain_apply(o, HALF_FRAMES, master_last, m);
+                master_last = m;
+            }
+            spoke_at = ag_half_spoke(o, HALF_WORDS);   /* output truth for the save gate */
+            AG_SPAN_END(AG_SP_MASTER, t_master);
         }
         for (b = 0; b < HALF_FRAMES; b += 32u)
             UAC_ONLY(uac_tap(o + 2u * b, 32u));   /* the computer records what the speaker plays */
         for (i = 0; i < HALF_WORDS; i++)
             o[i] <<= 7;
         fm1_audio_ack_half();
+        if (spoke_at)
+            ag_spoke_seq++;                     /* lossless: the gate readers keep watermarks */
+        AG_SPAN_END(AG_SP_VISIT, t_visit);
     }
     in_audio = 0;
+    ag_dbg.in_audio = 0;
 }
 extern void isr_alnk0(void);
 
@@ -394,8 +495,17 @@ extern void isr_alnk0(void);
 static void platform_poll(void)
 {
     static int32_t knob_avg = 512 * 16;
+    static uint32_t spoke_seen;                /* save-gate reader watermark (lossless seq) */
     int32_t a;
     fm1_wdt_feed();
+    {   /* C4/AC-7 feed: served-output truth (post-master, lossless sequence watermark) ORed
+         * with the engine's declared tails, once per main-loop pass (~ms); the 300 ms hold
+         * integrates on top (obervave 3.7 lineage: wait until the output has REALLY been
+         * silent -- voices alone miss the reverb tail and the gap between two short notes). */
+        uint32_t seq = ag_spoke_seq;
+        ag_silent_feed(fm1_ms, (seq != spoke_seen) | (uint32_t)AUDIO_TAIL_BUSY());
+        spoke_seen = seq;
+    }
     usb_retry(fm1_ms);
     ota_service();
     if (usb.ota_req) {
@@ -414,18 +524,23 @@ static void platform_poll(void)
     }
     if (fm1_ms >= 30000u && bootguard.pending)
         bootguard_clear(&bootguard);            /* 30 s up: this firmware boots */
-    if ((a = fm1_adc_read(FM1_ADC_MASTER)) >= 0) {
-        uint32_t k10;
-        knob_avg += (a * 16 - knob_avg) / 8;
-        k10 = (uint32_t)(knob_avg / 16);
-        master_q12 = (int32_t)((k10 * k10) >> 8);
-    }
+    if ((a = fm1_adc_read(FM1_ADC_MASTER)) >= 0)
+        master_q12 = master_knob_q12(&knob_avg, a, BOARD_SMK37 ? 0 : 1);
+        /* master_knob_q12 (obervave 3.7 port, firmware/src/master_gain.h): the FM-1's noisy pot
+         * is smoothed EXACTLY as the old inline filter -- master_gain_test proves the two agree
+         * pass for pass; the SMK-37's K1 encoder follows at once and the ISR's per-sample glide
+         * carries each detent over the half: the level stops when the knob stops (the drift
+         * cure, G4/C5). THE GLIDE ITSELF lives in fm1_alnk0_irq, not here. */
 }
 
 static void fm1_fault(const fm1_crash_t *c)
 {
     char b[12];
     uint32_t i, t0, v[3] = {c->vec, c->pc, c->rets};
+    ag_dbg.stack_hwm_words = ag_stack_hwm_sample();   /* G5/C6: deepest stack reach, sampled at
+                                                         fault time; .noinit survives the reboot,
+                                                         readable afterwards with a debugger/probe
+                                                         (`ag_dbg` address: build/layout.json) */
     fm1_audio_stop();
     lcd_fill(0, 0, 240, 240, RGB(160, 0, 0));
     draw_text_box(0, 20, 240, &FONT_S, APP_NAME " CRASH", C_WHITE, 1);
@@ -445,6 +560,8 @@ void fm1_cstart(void)
 {
     extern uint32_t _data_start[], _data_end[], _data_load[], _bss_start[], _bss_end[];
     extern uint32_t _pool_start[], _pool_end[], _rt_start[], _rt_end[], _rt_load[];
+    extern uint32_t _at_start[], _at_end[], _at_load[];   /* the SRAM carve (owner Q1=(a)) */
+    extern char _ustack_top[], _sstack_lo[];              /* (fm1_guard.h declares the rest) */
     uint32_t *s, *d, p3, boot_mode;
     fm1_time_init();
     fm1_reset_reason();
@@ -460,6 +577,33 @@ void fm1_cstart(void)
     for (d = _pool_start; d < _pool_end; d++) *d = 0;
     for (s = _data_load, d = _data_start; d < _data_end; s++, d++) *d = *s;
     for (s = _rt_load, d = _rt_start; d < _rt_end; s++, d++) *d = *s;
+#ifdef AG_RESIDE
+    for (s = _at_load, d = _at_start; d < _at_end; s++, d++) *d = *s;   /* .audio_text rides XIP
+                                                                            like .ram_text (AT > XIP) */
+#endif
+    ag_audio_boot();                           /* ring + telemetry + save-gate instances live
+                                                  before any ISR can fire (.pool already swept) */
+    {   /* G5/C6 stack high-water paint (spec §2 P1f, the SHRUB freeze class): sentinel over the
+         * stack space PROVABLY unused at this instant -- the active stack below the boot probe
+         * with a margin, the idle stack in full (no ISR is enabled yet, so nothing else can
+         * touch them). ag_stack_hwm_sample() later reports the deepest reach INTO the zones;
+         * the guard bands remain the HARD stop, this figure is the documented ESTIMATE. The
+         * zone math is clamped: a probe landing anomalously close to a guard band paints
+         * NOTHING rather than reaching into write-protected space. */
+        volatile uint32_t probe;                       /* its address ~= the current sp */
+        uint32_t pp = (uint32_t)(uintptr_t)&probe;
+        uint32_t ulo = (uint32_t)(uintptr_t)_ustack_lo, uhi = (uint32_t)(uintptr_t)_ustack_top;
+        uint32_t slo = (uint32_t)(uintptr_t)_sstack_lo, shi = (uint32_t)(uintptr_t)_sstack_top;
+        if (pp >= ulo + 1024u && pp <= uhi - 64u) {    /* the user stack is the active one */
+            ag_zone_u_lo = (uint32_t *)(uintptr_t)ulo; ag_zone_u_hi = (uint32_t *)(uintptr_t)(pp - 512u);
+            ag_zone_s_lo = (uint32_t *)(uintptr_t)slo; ag_zone_s_hi = (uint32_t *)(uintptr_t)shi;
+        } else if (pp >= slo + 1024u && pp <= shi - 64u) { /* the supervisor stack is the one */
+            ag_zone_u_lo = (uint32_t *)(uintptr_t)ulo; ag_zone_u_hi = (uint32_t *)(uintptr_t)uhi;
+            ag_zone_s_lo = (uint32_t *)(uintptr_t)slo; ag_zone_s_hi = (uint32_t *)(uintptr_t)(pp - 512u);
+        }                                              /* else: paint nothing; the sample reads 0 */
+        ag_stack_paint(ag_zone_u_lo, ag_zone_u_hi);
+        ag_stack_paint(ag_zone_s_lo, ag_zone_s_hi);
+    }
     fm1_mailbox_clear();
     fm1_guard_enable(FM1_GUARD_STACK | FM1_GUARD_WRITE | FM1_GUARD_BUS | FM1_GUARD_PC);
     fm1_boot.p3_rst = (uint8_t)p3;
@@ -480,7 +624,30 @@ void fm1_cstart(void)
     smk_trim_read();                            /* (after fm1_input_init: it sets the defaults first) */
     smk_owner_check();
 #endif
-    fm1_audio_init(abuf, HALF_WORDS, isr_alnk0, 3);   /* (abuf is zero: .bss) */
+    {   /* T1.6 boot clock discipline (S §7.4.5 [H] D7, felucca-bsp fm1_audio_init_checked
+         * pattern): the audio PLL must read STOCK before this firmware promises the rate.
+         * Refuse-to-start beats a false promise: unknown configuration -> no audio ISR is
+         * attached, the screen says why, and the probe value lives on in ag_dbg.audio_clk
+         * (.noinit; debugger/probe readable -- see API.md "Telemetry"). MIDI, screen and storage
+         * keep working; output_silent() stays trivially true, so saves are never blocked by this
+         * state. EXP-7 measures the PLL under clock changes; until then the stock magics stand. */
+        ag_dbg.audio_clk = fm1_audio_pll_con0();
+        if (fm1_audio_clock_stock()) {
+            fm1_audio_init(abuf, HALF_WORDS, isr_alnk0, 3);   /* (abuf is zero: .bss) */
+            ag_audio_started = 1;             /* the save gate trusts served-output truth from here */
+        } else {
+            char hx[9];
+            uint32_t k;
+            lcd_fill(0, 0, 240, 240, RGB(160, 0, 0));
+            draw_text_box(0, 60, 240, &FONT_S, "AUDIO CLK", C_WHITE, 1);
+            draw_text_box(0, 90, 240, &FONT_S, "UNVERIFIED", C_WHITE, 1);
+            for (k = 0; k < 8u; k++)
+                hx[k] = "0123456789ABCDEF"[(ag_dbg.audio_clk >> (28u - 4u * k)) & 15u];
+            hx[8] = 0;
+            draw_text_box(0, 130, 240, &FONT_S, hx, C_WHITE, 0);
+            draw_text_box(0, 160, 240, &FONT_S, "MIDI+STORAGE OK", C_WHITE, 1);
+        }
+    }
     usb_start();
 #if FELUCCA_UART
     uart_midi_init();                           /* before TIMER5: PORTH read-modify-write */
