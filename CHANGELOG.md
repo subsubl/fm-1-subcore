@@ -1,0 +1,64 @@
+# Changelog
+
+Every SubCore release. The packages and their build attestations are on the
+[releases page](https://github.com/subsubl/fm-1-subcore/releases) when they are published; the Firmware Hub
+installs them ([thefirmwarehub.com](https://thefirmwarehub.com)). Identity: the PLACEHOLDER family FM-1_94Y
+(SMK-37 Pro_99Y) for release 0.Y — the base's own family awaits the owner's pick via SubFM-1-sys'
+`tools/make_catalog.py --check-identities` ([docs/APPS-INTERFACE.md](docs/APPS-INTERFACE.md); `FM-1_940/941/943`
+are claimed on the live catalog). Tags follow `subcore-vX.Y`; apps pin those tags, never branches.
+
+## 0.2 – 2026-12-23
+
+**The pure base.** Per the approved purification study of 2026-12-23 (option D — refine in place, sync the platform
+from [zvenson/dinghy](https://github.com/zvenson/dinghy) v0.6.1, adopt the base conventions): the instrument comes
+out, the core stays. SubCore is now ONLY the core firmware driving the M-VAVE FM-1 (and the SMK-37 layer): no synth,
+no voice engine, no marketing — a neutral reference sine in the slot you replace, the kit around it, and the
+contract documented for builders that lay apps over a pinned base.
+
+- **Engine**: the TWOOP two-operator FM synth is replaced by Dinghy HEAD's neutral reference engine
+  (`firmware/src/dinghy.c`, 439 lines: a 4-voice sine + the GLOBAL page), taken verbatim from zvenson/dinghy
+  @ 14cda7a except ONE added line (`#define APP_NAME "SUBCORE"`, the base's own display name; the package identity
+  stays the placeholder in `tools/build.py`). Upstream copyright travels in the file; the attribution rows are in
+  [LICENSING.md](LICENSING.md).
+- **Kit adopted** (Dinghy 0.6, from OberVave): `kit_clock.h` (MIDI clock lock — OberVave 3.5.4's PI loop; five
+  minutes at odd tempos, no drift: `tests/clock_sync_test.py`), `kit_midi.h` (channel, bend, sustain, CC 7, …),
+  `kit_mirror.h` (Patrick F. Kellogg's `screen_mirror`, MIT — its LICENSE travels with it), `kit_backup.h` (SysEx
+  backup, OberVave's protocol, asked for by dmochen in zvenson/obervave#15), `kit_link.h` (VIBE LINK), and
+  `MIDI_RT_HOOK` in `usb.c` / `midi_uart.c` / `tests/host.c` (clock and transport taken where they arrive).
+- **Hardware compat synced** from Dinghy v0.5–v0.6.1: the newer units' flash chip, the UC25HQ80 (0xB36014), accepted
+  beside the Puya (0x856014) — before, such units saved to RAM only (v0.5); and M-VAVE's own ST7789V register values
+  in M-VAVE's order for the newer FM-1s' screens (v0.6.1), found and measured by **Jake Handy**
+  ([jakehandy/h1](https://github.com/jakehandy/h1)) — credited in [docs/NEWER-FM1-SCREEN.md](docs/NEWER-FM1-SCREEN.md),
+  taken verbatim. Every FM-1 firmware should carry both; this base now does.
+- **Loader's screen**: upstream's neutral variant (name in the firmware's colour, UPDATE MODE / WRITING / FAILED, hub
+  address) replaces this tree's ARP-WAV-era picture variant; its test re-enabled in `run_tests.sh`.
+- **Identity purified, anchors kept**: the TWOOP mark (`assets/logo.svg`), the ARP WAV emulator pages, the orphaned
+  lettering art (`neon_img.h`, no OFL text in tree), stale strays and the nested `firmware/.github/` publisher are
+  removed; the workflow `acid.yml` is de-branded. The SEVEN overlay anchor literals (`tools/build.py`: BOARD_PREFIX /
+  DATA_FAMILY / SCREEN_NAME / SCREEN_COLOUR / SCREEN_COLOUR2 / PRODUCT; `store.h`: STORE_MAGIC) are KEPT BYTE-IDENTICAL
+  as documented placeholders — SubFM-1-sys' `tools/build_app.py` patches exactly those strings
+  ([docs/APPS-INTERFACE.md](docs/APPS-INTERFACE.md)); proven end-to-end against the real builder on 2026-12-23.
+- **Kept on purpose**: `firmware/src/acid_tables.h` and `tests/host.c`'s host stubs (`fm1_ticks()` etc.) — v0.1-era
+  single-file app engines (SubFM-1's `twoop` included) must keep compiling when overlaid on a newer base.
+- **Docs reframed**: README rewritten as the base contract ("Build your own on SubCore"); `docs/API.md` retitled
+  *SubCore API* and the kit documented (upstream's text); `docs/APPS-INTERFACE.md` added (the overlay contract);
+  this changelog adopted (Dinghy convention). `tests/scripts/hello.txt` retargeted at the reference engine;
+  `basics.txt` added.
+- **Verified** (2026-12-23, host): guarded cross-builds green for the FM-1 and SMK-37 Pro/Elite/MKE; full suite
+  green (21 sections — real WAV+PNG renders, clock lock ≤ +0.9 ms drift over 5-minute runs, backup protocol, loader
+  screen, flash maps, update path, installer); overlay contract proven via a scratch swap of the real builder
+  (all seven anchors patched; package identity decoded from the bytes; never committed in SubFM-1-sys). Not yet
+  bench-tested on a real FM-1 in this cycle.
+- **Your fork:** take the kit headers you want (they are optional includes after `platform.c`); set your own
+  `APP_NAME`, `BACKUP_TAG0/1` (the kit default is Dinghy's `'D''Y'`), logo and identity family (run the catalog
+  check first — see above). The slot filenames `dinghy.c` / `dinghy.fwsc` stay put by contract.
+
+## 0.1 – 2026-12-23
+
+**TWOOP, the instrument era (historical).** The first release of this repo: TWOOP, a minimal two-operator FM synth
+— eight voices, a modulator sine bending a carrier sine, four knobs, no menus — replacing the ARP WAV demo engine
+that arrived with the base snapshot (this tree's fork origin: the wav0902/wav-fm1 → arp-wav zip upload, Dinghy
+v0.4-era platform). Tag `subcore-v0.1` (= commit `b55d31c`) is immutable; apps pinned there (SubFM-1-sys' `twoop`)
+keep building against it forever. Identity FM-1_94x (dev FM-1_940, releases FM-1_94Y); splash shortened to ~1.5 s;
+settings persistence dropped for v0.1. Superseded as the BASE by 0.2's purification — the TWOOP engine itself lives
+on in `SubFM-1-sys`'s `apps/twoop` and in this tag.
