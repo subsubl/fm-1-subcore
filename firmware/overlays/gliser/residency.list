@@ -1,0 +1,42 @@
+# gliser -- audited SRAM-residency contract (GO-B coupled-overlay POC wave, 2026-12-24).
+# Parse rules are IDENTICAL to firmware/audio_residency.list: one function name
+# per line, '#' comments and blank lines ignored. tools/build.py::residency_check
+# (gate logic UNCHANGED since hub PR-3) enforces set equality in BOTH directions:
+#   * every name below must resolve to a symbol placed INSIDE .audio_text;
+#   * every AG_RESIDENT-marked symbol in the linked image must appear below.
+# Plus the stock properties, verbatim: no XIP/ROM calls from resident code,
+# carve within the owner-approved 32 KiB cap.
+#
+# Derivation (the audit procedure, firmware/overlays/README.md):
+#   engine marks (9)     : app_audio, gl_slew, gl_osc, gl_shift_note,
+#                          gl_voice_off, gl_voice_on, gl_render, gl_pub, gl_tick
+#                          (SubFM-1 apps/gliser/src/app.c -- the GO-B engine laid
+#                           onto the firmware/src/dinghy.c slot for this audit)
+#   kit_clock marks (6)  : clock_audio, clk_block, clk_measure, clk_latch,
+#                          clk_clamp, clock_quarter
+#                          (inherited by EVERY engine that includes kit_clock.h,
+#                           stock dinghy included)
+#   platform-spine (2)   : ag_shed_take, ag_kill_fade_step
+#                          (inherited by EVERY device build via
+#                           platform.c -> audio_guarantee.h; stock or overlay)
+# Verified by: tools/overlay_manifest.py --resolve gliser (hygiene) and the
+# GO-B device proof (real pi32v2 build, FM1_OVERLAY=gliser declared; placed set
+# extracted from the linked image must equal this list exactly). Re-audit
+# procedure: firmware/overlays/README.md -- refresh or remove, never widen.
+app_audio
+gl_slew
+gl_osc
+gl_shift_note
+gl_voice_off
+gl_voice_on
+gl_render
+gl_pub
+gl_tick
+clock_audio
+clk_block
+clk_measure
+clk_latch
+clk_clamp
+clock_quarter
+ag_shed_take
+ag_kill_fade_step
