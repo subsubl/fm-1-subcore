@@ -1,0 +1,580 @@
+{
+  "schema": 1,
+  "seeded": "2026-12-24",
+  "source_ledger": "AC791N-CAPABILITY-LEDGER.md (SubFM-1-plans, compiled 2026-12-24 by Daedalus; evidence base ~/fw-AC79_AIoT_SDK + community teardowns aroum/fm1-custom-fw, dsablic/sidou)",
+  "doctrine": "Owner: 'Our core should include everything and then stuff be picked when developing an app.' Hub ruling: flag-gated capability exposure; default image stays lean/pure; nothing enters without a ledger row (verification-debt rule, ledger §5.5). REFUTED claims NEVER enter -- see 'excluded'.",
+  "vocab": {
+    "token_convention": "lowercase kebab-case; matches SubFM-1 tools/app_manifest.py FEATURE_RE ^[a-z0-9][a-z0-9-]*$ (open M2 feature vocabulary)",
+    "flag_convention": "FM1_CAP_<UPPER_SNAKE> compile define, house pattern of AG_AUDIO_PROFILE (default off, zero bytes unless opted in; firmware/src/kit_ui.h opt-in header precedent)",
+    "flag_pattern": "^FM1_CAP_[A-Z0-9]+(_[A-Z0-9]+)*$"
+  },
+  "classes": {
+    "core": "surfaced by SubCore today; non-additive cost (already in the golden-proved base image); gate: null",
+    "gated": "flag-gated capability candidate; zero bytes until the flag and its driver land (PR-2+)",
+    "unrouted": "silicon/SDK capability with NO FM-1 board route (pins consumed, conflicting or absent); declaring it is refused loudly (NOT_ROUTED family)"
+  },
+  "cost_labels": {
+    "E": "estimated -- sourced from ledger/SDK evidence but not measured; refine at implementation PR",
+    "H": "measured -- host build (objdump delta), device or bench measurement",
+    "V": "vendor-published figure (SDK register tables / cycle-count tables), cited",
+    "null_bare": "field absent/null = no cost assumed or not applicable (e.g. core surfaces are non-additive)",
+    "null_value": "{\"value\": null, label, source} = PENDING MEASUREMENT: excluded from sums, reported by name+source until measured -- a guessed zero can never sneak past the budget gates"
+  },
+  "cost_fields": ["xip_bytes", "ram_bytes", "pool_bytes", "isr_cycles_or_frames"],
+  "entries": [
+    {
+      "name": "audio-out",
+      "title": "I2S/ALNK0 audio output path (24-bit DMA, Q15->24 bit) + codec control lines",
+      "class": "core",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.2 'I2S/ALNK x2' + 'External codec' rows",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": true, "subcore_surfaces": true},
+      "flag_gate_name": null,
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "non-additive: already in the base image (golden-proved v0.4 geometry); audio ISR cost is specced in AUDIO-GUARANTEE-SPEC, not here"
+      },
+      "dependencies": [],
+      "notes": "ALNK0 @0x12E00, codec control PC0/PC1/PC2/PC6 (FW hal/fm1_audio.h); platform.c 'ALNK0 I2S, two halves ... Q15 -> 24 bit'. ALNK1 exists in silicon but is not routed by SubCore."
+    },
+    {
+      "name": "ext-codec",
+      "title": "External 24-bit stereo audio codec over ALNK0 (part number unresolved)",
+      "class": "core",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.2 'External codec part number CS4344' row",
+      "ledger_class": "PARTIAL",
+      "status": {"silicon_can": null, "sdk_exposes": true, "fm1_routes": true, "subcore_surfaces": true},
+      "flag_gate_name": null,
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "non-additive: core surface. The 'CS4344' part number appears in NO consulted source; settle visually or by sniffing the control bus (ledger BQ-2)"
+      },
+      "dependencies": ["audio-out"],
+      "notes": "Routing VERIFIED (WEB aroum RE §3: ALNK0 I2S / Left-Justified 24-bit DMA into external codec/headphone amp); specific part number PARTIAL pending BQ-2."
+    },
+    {
+      "name": "usb-device",
+      "title": "USB FS device: USB-MIDI, UAC-out stream, SysEx updater, optional CDC",
+      "class": "core",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.4 'USB FS device' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": true, "subcore_surfaces": true},
+      "flag_gate_name": null,
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "non-additive: core surface (docs/API.md midi_get/midi_send, FELUCCA_UAC; EP4 IN isochronous)"
+      },
+      "dependencies": [],
+      "notes": "USB-C on FUSBDP/FUSBD (pins 47/48). Host/OTG side is a separate candidate: see usb-host-uac."
+    },
+    {
+      "name": "gpio",
+      "title": "GPIO ports A-H matrix: keys, knobs (software-decoded encoders), LEDs, codec ctrl",
+      "class": "core",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.5 'GPIO ports A-H' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": true, "subcore_surfaces": true},
+      "flag_gate_name": null,
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "non-additive: core surface (hal/fm1_input.h matrix; all 48 pins assigned/active on FM-1, WEB aroum §8)"
+      },
+      "dependencies": [],
+      "notes": "Encoder decoding is SOFTWARE (10 kHz poll, 2-sample filter + detent counting, FW hal/fm1_input.h:22-30). There is NO hardware quadrature decoder -- see 'excluded'."
+    },
+    {
+      "name": "uart-midi",
+      "title": "UART1 TRS MIDI-IN (31250 baud, DMA ring)",
+      "class": "core",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.5 'UART x3' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": true, "subcore_surfaces": true},
+      "flag_gate_name": null,
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "non-additive: core surface (src/midi_uart.c; PH8 MIDI-IN; UART0/UART2 exist in silicon but are not routed to user-accessible connectors)"
+      },
+      "dependencies": [],
+      "notes": ""
+    },
+    {
+      "name": "spi-lcd",
+      "title": "SPI1 display path: ST7789-class 240x240 panel (PC9 CLK, PC10 DO, PC7 CS, PC8 D/C)",
+      "class": "core",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.5 'SPI x4 controllers' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": true, "subcore_surfaces": true},
+      "flag_gate_name": null,
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "non-additive: core surface (src/lcd.c; 12 MHz mandated budget, docs/API.md Screen)"
+      },
+      "dependencies": [],
+      "notes": "SPI0 is SFC-bound (flash). SPI2/SPI3 exist in the register map but are not routed on FM-1."
+    },
+    {
+      "name": "sar-adc",
+      "title": "SAR ADC: 10 external-mux channels, 10-bit (/1024); PB6 MASTER pot + PB1 battery in use",
+      "class": "core",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.5 'SAR ADC' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": true, "subcore_surfaces": true},
+      "flag_gate_name": null,
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "non-additive: core surface (hal/fm1_adc.h; owner '10-ch 10-bit' claim VERIFIED by ledger)"
+      },
+      "dependencies": [],
+      "notes": "Internal channels (DM/DP/RTC/PMU/SYSPLL/AUDIO/WIFI/CTMU) share code 0xf; not surfaced as separate capabilities."
+    },
+    {
+      "name": "timers",
+      "title": "Timer resources: TIMER4 24 MHz free-running tick, TIMER5 10 kHz scan / 2 kHz polls",
+      "class": "core",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.5 'Timers x6' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": true, "subcore_surfaces": true},
+      "flag_gate_name": null,
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "non-additive: core surface (hal/fm1_time.h FM1_TICKS_PER_US 24; src/midi_uart.c TIMER5 ISR). TIMER0-3, GPCNT capture exist in silicon, unused by core."
+      },
+      "dependencies": [],
+      "notes": ""
+    },
+    {
+      "name": "watchdog",
+      "title": "Watchdog (armed, 8 s), fed by the platform contract",
+      "class": "core",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.5 'Watchdog' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": true, "subcore_surfaces": true},
+      "flag_gate_name": null,
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "non-additive: core surface (docs/API.md contract 'feeds the watchdog (8 s ...)')"
+      },
+      "dependencies": [],
+      "notes": ""
+    },
+    {
+      "name": "pmu",
+      "title": "Integrated PMU (LDO/DCDC, power domains, sleep targets); reset paths used today",
+      "class": "core",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.5 'Integrated PMU' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": true, "subcore_surfaces": true},
+      "flag_gate_name": null,
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "non-additive: partly surfaced (reset paths only, ledger 'partly (reset paths)'); SW node + 10 uH inductor L2, DCVDD14 rail (WEB aroum §7)"
+      },
+      "dependencies": [],
+      "notes": "Deep sleep-target management is a future app concern, not a core promise."
+    },
+    {
+      "name": "flash-xip",
+      "title": "Co-packaged SFC flash (Puya 0x856014 / UC25HQ80 0xB36014): XIP window + runtime flash driver + NSLOT store",
+      "class": "core",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.5 'Co-packaged Puya P25Q80-family flash' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": true, "subcore_surfaces": true},
+      "flag_gate_name": null,
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "non-additive: core surface (hal/fm1_flash.h mirrors SDK sequence; store.h regions per board; app slot 581564 B fm1 / 619520 B smk37)"
+      },
+      "dependencies": [],
+      "notes": "8 Mbit in-package, no SDRAM/PSRAM on AC7911B8 (ledger §3 VERIFIED). Exact die marking illegible in photos -> BQ-1. Flash endurance matters for CRC-checked stores (ledger §6.4)."
+    },
+    {
+      "name": "boot-rom",
+      "title": "Mask-ROM boot + USB recovery (WL82 UBOOT1.00, VID 0x4C4A PID 0x8057)",
+      "class": "core",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.5 'Boot ROM' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": true, "subcore_surfaces": true},
+      "flag_gate_name": null,
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "non-additive: core surface; rescue depends on it (src/platform.c boot guard -> USB rescue -> ROM; build.sh requires uboot.boot)"
+      },
+      "dependencies": [],
+      "notes": "Reachable via watchdog-wait / OCT-hold / triple-restart vectors (WEB aroum §1.3)."
+    },
+    {
+      "name": "hw-fft",
+      "title": "Hardware FFT/IFFT (JL_FFT: real & complex, 10-2048 pts incl. non-power-of-2)",
+      "class": "gated",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.1 'Hardware FFT/IFFT' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": null, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_HWFFT",
+      "cost_class": {
+        "xip_bytes": {"value": 6144, "label": "E", "source": "estimate: SDK apps/common/jl_math/jl_fft.c driver pull-in + zero-copy wrapper; refine against a real map at the PR-2 link"},
+        "ram_bytes": {"value": 0, "label": "E", "source": "estimate: no static RAM assumed; operands must live in internal RAM (ledger §4.1/sidou) -- staging counted under pool_bytes"},
+        "pool_bytes": {"value": 8192, "label": "E", "source": "estimate: FFT1024 operand staging in internal RAM; final sizing at PR-2 (SDK's own driver copies in/out -- jl_fft.c memcpy stage; wrapper target is zero-copy)"},
+        "isr_cycles_or_frames": {"value": 16262, "label": "V", "source": "SDK apps/common/jl_math/fftvec_math_drv.h cycle tables via ledger §4.1: FFT1024=16262 cyc; FFT256=3456; FFT128=1660 (non-pow2 sizes supported incl. 10-2048 pt range)"}
+      },
+      "dependencies": ["operand buffers in internal RAM (ledger §4.1)", "IRQ_FFT_IDX shared with nothing else in core; spinlock-guarded wrappers exist in SDK (jl_fft.c ~390)"],
+      "notes": "DEFINITIVE YES -- driver lives under apps/common/jl_math/, not include_lib/driver/ (ledger §4.1 answers the 'no HW-FFT header' question). FIRST cap to prove the hub pipeline (ledger §7.1 #1): serves spectrum displays, RTA-adjacent analysis. Soft fallbacks coexist in SDK (kiss_fft.c, flfft_core_pi32v2.c). fm1_routes null: chip-internal peripheral, no board routing applies."
+    },
+    {
+      "name": "hw-vector",
+      "title": "Vector/matrix engine (strided s8/s16/s32 add/sub/mul/MAC/dot/min/max/mag^2)",
+      "class": "gated",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.1 'Vector/matrix engine' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": null, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_VECTOR",
+      "cost_class": {
+        "xip_bytes": {"value": 3072, "label": "E", "source": "estimate: nn_function_vec.c wrappers (vector_real_zs32_matrix_ys*_xs*()); refine at implementation"},
+        "ram_bytes": {"value": 0, "label": "E", "source": "estimate: none static assumed"},
+        "pool_bytes": {"value": 0, "label": "E", "source": "estimate: operands caller-owned; no core staging assumed"},
+        "isr_cycles_or_frames": null
+      },
+      "dependencies": [],
+      "notes": "SDK evidence: nn_function_vec.c:12-30, fftvec_math_drv.h:167 hwvec_exec(), jl_fft.c:817,927 'VECTOR registers'. Cycle tables not published for vector ops -> isr null, never guessed. Complements pi32v2 ISA notes (dual-issue, 64-bit MAC, ledger §2)."
+    },
+    {
+      "name": "hw-eq",
+      "title": "Hardware EQ: cascaded float biquads, <=63 sections, 8 ch (JL_EQ)",
+      "class": "gated",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.1 'Hardware EQ' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": null, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_EQ",
+      "cost_class": {
+        "xip_bytes": {"value": 2048, "label": "E", "source": "estimate: JL_EQ programming wrappers (asm/eq.h, JL_EQ_BASE); refine at implementation"},
+        "ram_bytes": {"value": 0, "label": "E", "source": "estimate: none static assumed"},
+        "pool_bytes": {"value": 1280, "label": "E", "source": "estimate: worst case 63 sections x ~20 B coefficient/state [V section count from ledger §4.1 '<=63 sections'] x [E per-section footprint]; typical DC-block/tone/anti-alias chains are a handful of sections"},
+        "isr_cycles_or_frames": null
+      },
+      "dependencies": ["EQ_CORE_V1 / CONFIG_EQ_SUPPORT_ASYNC board DEFINES precedent (ledger §4.1)", "IRQ_EQ_IDX"],
+      "notes": "Sidou's caution carried from ledger §7.1 #3: static biquads only (DC-block/tone/anti-alias) -- NOT for modulated nonlinear filters. Big win if any app oversampled-decimates."
+    },
+    {
+      "name": "hw-src",
+      "title": "Sample-rate converter (JL_SRC: s16, 1-8 ch, <=65535 Hz)",
+      "class": "gated",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.1 'Sample-rate converter' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": null, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_SRC",
+      "cost_class": {
+        "xip_bytes": {"value": 2048, "label": "E", "source": "estimate: JL_SRC programming wrappers (asm/src.h, JL_SRC_BASE); refine at implementation"},
+        "ram_bytes": {"value": 0, "label": "E", "source": "estimate: none static assumed"},
+        "pool_bytes": {"value": 0, "label": "E", "source": "estimate: streaming use, no core staging assumed"},
+        "isr_cycles_or_frames": null
+      },
+      "dependencies": [],
+      "notes": "Ledger §7.1 #5: render at SID/instrument-friendly rates, convert to 44.1/48 k in hardware; measure quality/16-bit limits on device before promoting beyond lab. Cycle figures unpublished -> null."
+    },
+    {
+      "name": "dma-copy",
+      "title": "Copy DMA (sync/async/list) for bulk transfers",
+      "class": "gated",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.1 'Copy DMA' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": null, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_DMA",
+      "cost_class": {
+        "xip_bytes": {"value": 1024, "label": "E", "source": "estimate: thin asm/dma.h wrappers (JL_DMA_BASE); core already uses DMA indirectly (ledger 'indirect')"},
+        "ram_bytes": {"value": 0, "label": "E", "source": "estimate: none static assumed"},
+        "pool_bytes": {"value": 0, "label": "E", "source": "estimate: caller-owned descriptors"},
+        "isr_cycles_or_frames": null
+      },
+      "dependencies": ["IRQ_DMA_COPY_IDX / IRQ_LDMA_IDX"],
+      "notes": "Lowest-priority gated cap; listed for registry completeness (ledger VERIFIED row)."
+    },
+    {
+      "name": "perf-counters",
+      "title": "Performance counters / guards / trace (corex2 block 0x1EEE000: per-core IF/RD/WR_UACNT, TL_CKCNT, TTMR; WR_LIMITn, PC_LIMIT0/1, JL_DBG bp/watchpoint, 4-entry ETM)",
+      "class": "gated",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.1 'Performance counters / guards / trace' row",
+      "ledger_class": "PARTIAL",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": null, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_PERF",
+      "cost_class": {
+        "xip_bytes": {"value": 1024, "label": "E", "source": "estimate: counter read/export helpers only"},
+        "ram_bytes": {"value": 512, "label": "E", "source": "estimate (.noinit span/counter arrays), ANCHORED to a measured precedent: AG_AUDIO_PROFILE=1 grew .noinit 156->496 B = +340 B [H, firmware/src/audio_guarantee.h objdump delta]; different counter set -> E"},
+        "pool_bytes": {"value": 0, "label": "E", "source": "estimate: none"},
+        "isr_cycles_or_frames": null
+      },
+      "dependencies": ["LAB-GATE DOCTRINE: ships behind an AG_AUDIO_PROFILE-style lab gate only (ledger §7.1 #4); never in production builds (melodee AUDIO_LAB_GUARDED doctrine, audio_guarantee.h lineage)"],
+      "notes": "Ledger class PARTIAL-with-evidence: registers confirmed, meanings inferred (sidou table). Purpose: measure the audio ISR's real cost at 240/320/360 MHz, feeding the clock-headroom decision with data instead of folklore. Core already touches one write-limit reg (hal/fm1_sys.h:123-124 'drop CPU0 write limits')."
+    },
+    {
+      "name": "internal-dac",
+      "title": "Internal DAC (on-chip analog out; DACL/VCM/HPVSS/DACVDD/AHVDD pins bonded)",
+      "class": "gated",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.2 'Internal DAC' row",
+      "ledger_class": "PARTIAL",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": null, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_DAC",
+      "cost_class": {
+        "xip_bytes": {"value": 1024, "label": "E", "source": "estimate: asm/dac.h wrappers (rates 8-48 k, pa_auto_mute, hw_channel); refine at implementation"},
+        "ram_bytes": {"value": 0, "label": "E", "source": "estimate: none static assumed"},
+        "pool_bytes": {"value": 0, "label": "E", "source": "estimate: none"},
+        "isr_cycles_or_frames": null
+      },
+      "dependencies": ["BENCH GATE BQ-2: whether DACL nets to anything on the FM-1 PCB is unconfirmed (ledger §4.2 '?')"],
+      "notes": "'16-bit, 15 mW headphone amp' figures UNVERIFIED locally (datasheet-grade detail) -- not repeated as fact here. Pins present on package (WEB aroum pinout pins 13-17)."
+    },
+    {
+      "name": "wifi-sta",
+      "title": "Wi-Fi 802.11 b/g/n 2.4 GHz (MCS0-7, 20/40 MHz); STA start minimal, AP/P2P later",
+      "class": "gated",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.3 'Wi-Fi' + 'Modes STA / AP / P2P' rows",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": true, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_WIFI",
+      "cost_class": {
+        "xip_bytes": {"value": 153600, "label": "E", "source": "ORDER-OF-MAGNITUDE estimate only: wl_wifi*.a + lwIP/net-stack pull-in class (ledger §4.3 libs); MEASURE BEFORE DECLARING -- app-slot pressure is real (581564 B fm1 / 619520 B smk37 caps, ledger §3)"},
+        "ram_bytes": {"value": null, "label": "E", "source": "unknown until a real WiFi build is measured; not guessed"},
+        "pool_bytes": {"value": null, "label": "E", "source": "unknown until measured"},
+        "isr_cycles_or_frames": null
+      },
+      "dependencies": ["OWNER RADIO SIGN-OFF + jurisdiction check before ANY transmitting build ships (ledger §6.4 risk register: stock certification covers the STOCK product, not our mods)", "antenna confirmed soldered (red wire at pad P1, WEB aroum §6); '1x1 SISO' phrase itself UNVERIFIED"],
+      "notes": "Ships disabled today ('disabled (ships nothing)', ledger §4.3). Mid-term per ledger §7.2: start minimal -- STA + tiny HTTP status page (mongoose/http_server libs present) -- before MQTT/WebSocket/Matter. Modes enum WIFI_MODE {STA, AP, SMP_CFG, MP_TEST, P2P} (include_lib/net/wifi/wifi_connect.h:16-22). Monitor/raw-RF: UNVERIFIED, excluded (see 'excluded')."
+    },
+    {
+      "name": "bt-dual",
+      "title": "Bluetooth Dual-Mode V5.0 BR/EDR + BLE (same antenna as Wi-Fi; PTA coexistence)",
+      "class": "gated",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.3 'BT Dual-Mode' + 'PTA coexistence' rows",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": true, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_BT",
+      "cost_class": {
+        "xip_bytes": {"value": 122880, "label": "E", "source": "ORDER-OF-MAGNITUDE estimate only: btctrler.a + btstack.a pull-in class (ledger §4.3 libs); MEASURE BEFORE DECLARING"},
+        "ram_bytes": {"value": null, "label": "E", "source": "unknown until measured"},
+        "pool_bytes": {"value": null, "label": "E", "source": "unknown until measured"},
+        "isr_cycles_or_frames": null
+      },
+      "dependencies": ["OWNER RADIO SIGN-OFF + jurisdiction check (ledger §6.4)", "PTA time-sharing with wifi-sta (rf_coexistence_config.h)"],
+      "notes": "Datasheet V5.0+BR+EDR+BLE, +15 dBm, class2/3 (WEB yunthinker PDF) -- aroum's 'BLE 5.3' mentions are contradicted by the primary datasheet; prefer datasheet (ledger §4.3). Profiles in SDK demos: A2DP sink AND source, AVRCP, HFP, SPP, GATT server/client, RFCOMM/SDP/L2CAP (demo_edr/, demo_ble/). Disabled today."
+    },
+    {
+      "name": "ble-midi",
+      "title": "BLE MIDI (product-level; stock M-VAVE firmware uses it)",
+      "class": "gated",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.3 'Stock BLE MIDI' row + §5.3 tension resolution",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": true, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_BLE_MIDI",
+      "cost_class": {
+        "xip_bytes": {"value": 24576, "label": "E", "source": "estimate: GATT-MIDI profile layer over btstack (le_api.h BLE 5.0 connection creation); assumes bt-dual stack already accounted -- refine at implementation"},
+        "ram_bytes": {"value": null, "label": "E", "source": "unknown until measured"},
+        "pool_bytes": {"value": null, "label": "E", "source": "unknown until measured"},
+        "isr_cycles_or_frames": null
+      },
+      "dependencies": ["bt-dual", "OWNER RADIO SIGN-OFF (ledger §6.4)"],
+      "notes": "TENSION RESOLVED (ledger §5.3): chip+stock capability is NOT our product surface today -- SubCore deliberately surfaces USB-MIDI + TRS only (docs/API.md:219-227). Never documented as ours; ships only as a flagged optional cap, never a core promise (ledger §4.3 verdict verbatim)."
+    },
+    {
+      "name": "usb-host-uac",
+      "title": "USB host-mode UAC1 mic IN (real RTA measurement path)",
+      "class": "gated",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.4 'Host-mode UAC1 mic IN' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": null, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_USB_HOST_UAC",
+      "cost_class": {
+        "xip_bytes": {"value": 20480, "label": "E", "source": "estimate: host audio stack (TCFG_HOST_AUDIO_ENABLE, apps/common/usb/usb_host_config.c) + UAC1 host descriptors; refine at bring-up"},
+        "ram_bytes": {"value": null, "label": "E", "source": "unknown until bring-up measurement"},
+        "pool_bytes": {"value": null, "label": "E", "source": "unknown until bring-up measurement"},
+        "isr_cycles_or_frames": null
+      },
+      "dependencies": ["BENCH GATES BQ-5/BQ-6: USB-C connector VBUS/ID wiring + host bring-up plan (ledger §4.4 '?', §7.2)", "FM-1 USB-C is currently device-wired; OTG controller present in register map but 'USB 2.0 OTG' speed-class wording PARTIAL (FS PHY pins only on board)"],
+      "notes": "High instrument value: closes the measurement loop without a PC (ledger §7.2). fm1_routes null pending the VBUS/connector plan."
+    },
+    {
+      "name": "hw-crc",
+      "title": "Hardware CRC (JL_CRC16/32) for store/slot integrity and update checks",
+      "class": "gated",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §5.1 roll-up (AES/SHA/CRC/TRNG VERIFIED block) + §7.1 #2 recommendation; core SW precedent: tools/build.py crc16 (CCITT) over store regions",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": null, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_CRC",
+      "cost_class": {
+        "xip_bytes": {"value": 512, "label": "E", "source": "estimate: JL_CRC register wrappers only; replaces SW crc16 in hot paths (ledger §7.1 #2 'trivially safe')"},
+        "ram_bytes": {"value": 0, "label": "E", "source": "estimate: none"},
+        "pool_bytes": {"value": 0, "label": "E", "source": "estimate: none"},
+        "isr_cycles_or_frames": null
+      },
+      "dependencies": [],
+      "notes": "PR-2 candidate alongside hw-fft (ledger §6.3 stream plan). CRC-checked stores rewrite sectors: erase-cycle budget belongs in the cost table when this lands (ledger §6.4 flash-endurance row); wear levelling via existing NSLOT store."
+    },
+    {
+      "name": "trng-aes-sha",
+      "title": "TRNG / AES / SHA crypto blocks (silicon + SDK-exposed)",
+      "class": "gated",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §5.1 roll-up VERIFIED block ('AES/SHA/CRC/TRNG')",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": null, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_CRYPTO",
+      "cost_class": {
+        "xip_bytes": {"value": 4096, "label": "E", "source": "estimate: register-level wrappers for entropy/key/hash services; refine at implementation"},
+        "ram_bytes": {"value": 0, "label": "E", "source": "estimate: none static assumed"},
+        "pool_bytes": {"value": 0, "label": "E", "source": "estimate: caller-owned buffers"},
+        "isr_cycles_or_frames": null
+      },
+      "dependencies": [],
+      "notes": "Seeded from the ledger's VERIFIED crypto block; the ledger gives no per-block cycle tables -> isr null. Pairing candidate for secure update checks / owner-tag confidentiality discussions; no consumer exists in core today."
+    },
+    {
+      "name": "mic-adc",
+      "title": "Audio ADC / mic preamps x4 differential (MIC0..MIC3) + 4 line-in AUX",
+      "class": "unrouted",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.2 'Audio ADC / mic preamps' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": false, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_MIC_ADC",
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "no cost model: capability is UNAVAILABLE on FM-1 -- pins consumed (PA1/PA2 = 595 RCLK + backlight; PH8/PH9 = UART MIDI-IN + LED row; PA3/PA4 = 595 SER/SRCLK; PH5/PH6 = LED rows)"
+      },
+      "dependencies": [],
+      "notes": "Owner claim '4-ch ADC/mic preamps NOT broken out on FM-1' VERIFIED by pin-conflict cross-evidence (ledger §4.2). '16-bit' depth unconfirmed (minor PARTIAL). Declaration refused NOT_ROUTED; a hidden testpad would change this (BQ-6)."
+    },
+    {
+      "name": "pdm-mic",
+      "title": "PDM links x2 (PLNK0/PLNK1, mic L/R or DAT0/1)",
+      "class": "unrouted",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.2 'PDM links' row",
+      "ledger_class": "PARTIAL",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": false, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_PDM",
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "no cost model: not routed on FM-1 per ledger ('not routed (?)')"
+      },
+      "dependencies": [],
+      "notes": "Owner '4-ch PDM' reading = 2 modules x 2 data lines: PARTIAL (ledger §4.2). asm/plnk.h MAX_PLNK_NUM 2."
+    },
+    {
+      "name": "spdif-rx",
+      "title": "S/PDIF receive (ports A-D: PC7/PC8/PA7/PA8, IEC61937 passthrough)",
+      "class": "unrouted",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.2 'S/PDIF receive' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": false, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_SPDIF",
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "no cost model: pins conflict with LCD CS/D-C -> effectively unroutable on FM-1 (ledger §4.2 'dormant')"
+      },
+      "dependencies": [],
+      "notes": "Silicon+SDK VERIFIED; dormant per ledger §7.4 stay-dormant list."
+    },
+    {
+      "name": "i2c",
+      "title": "I2C controller x1 (4 IO-map options)",
+      "class": "unrouted",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.5 'I2C' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": false, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_I2C",
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "no cost model: not routed per ledger ('not routed (?)'); codec control might ride I2C or bit-bang -- BQ-2 covers"
+      },
+      "dependencies": [],
+      "notes": "asm/iic.h IIC_OUTPORT_NUM 4; JL_IIC_BASE."
+    },
+    {
+      "name": "sd-sdio",
+      "title": "SD/SDIO controllers x2 (SD0/SD1)",
+      "class": "unrouted",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.5 'SD/SDIO' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": false, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_SDIO",
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "no cost model: not routed; dormant per ledger §7.4"
+      },
+      "dependencies": [],
+      "notes": "microSD-mod concept shares LCD SPI1 bus with inverted CS (WEB aroum §1) -- would collide with spi-lcd core surface; dormant."
+    },
+    {
+      "name": "touch-keys",
+      "title": "Capacitive touch (CTMU x3 ch, PLCNT x3 ch)",
+      "class": "unrouted",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.5 'Capacitive touch' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": false, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_TOUCH",
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "no cost model: not routed; dormant per ledger §7.4"
+      },
+      "dependencies": [],
+      "notes": "asm/ctmu.h CTMU_KEY_CH_MAX 3, asm/plcnt.h TOUCH_KEY_CH_MAX 3, IRQ_CTM_IDX."
+    },
+    {
+      "name": "ir-remote",
+      "title": "IR remote (receiver + codes)",
+      "class": "unrouted",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.5 'IR remote' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": false, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_IR",
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "no cost model: not routed; dormant per ledger §7.4"
+      },
+      "dependencies": [],
+      "notes": "asm/irflt.h IR_00... codes, JL_IR_BASE."
+    },
+    {
+      "name": "pwm",
+      "title": "PWM x8 channels + dead-time/complementary knobs; MCPWM block",
+      "class": "unrouted",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.5 'PWM' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": false, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_PWM",
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "no cost model: not routed; MCPWM explicitly dormant per ledger §7.4"
+      },
+      "dependencies": [],
+      "notes": "asm/pwm.h PWM_MAX_NUM 8, PWM_SET_DEATH_TIME (dead-time max 31 system periods), PWM_FORDIRC/REVDIRC; JL_MCPWM_BASE, IRQ_CHX_PWM_IDX."
+    },
+    {
+      "name": "camera-video",
+      "title": "Camera ISP / JPEG codec / UVC-video / RGB-LCD (LCDC) / OSD block",
+      "class": "unrouted",
+      "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.5 'Camera ISP / JPEG codec / UVC-video / RGB-LCD (LCDC) / OSD' row",
+      "ledger_class": "VERIFIED",
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": false, "subcore_surfaces": false},
+      "flag_gate_name": "FM1_CAP_CAMERA",
+      "cost_class": {
+        "xip_bytes": null, "ram_bytes": null, "pool_bytes": null, "isr_cycles_or_frames": null,
+        "note": "no cost model: NO camera/video pins on FM-1 (ledger 'correctly' unused; dormancy confirmed)"
+      },
+      "dependencies": [],
+      "notes": "Ledger §7.4 stay-dormant: irrelevant to instrument doctrine. Owner already conceded 'not available on FM-1'."
+    }
+  ],
+  "excluded": [
+    {
+      "token": "quadrature-decoder",
+      "ledger_ref": "AC791N-CAPABILITY-LEDGER.md §4.5 'Hardware quadrature decoder' row",
+      "why": "REFUTED -- exhaustive SDK search (asm/WL82.h register map, include_lib/driver/**, full-tree grep 'quadrature|qdec|rotary|EC11|incremental enc') found ZERO hits. FM-1 encoders are GPIO matrix rows decoded in SOFTWARE (hal/fm1_input.h:22-30, 10 kHz poll). The cautionary precedent for the verification-debt rule (ledger §5.5): an owner-dump bullet died on contact with the register map. Never enters the hub."
+    },
+    {
+      "token": "wifi-monitor-rawrf",
+      "ledger_ref": "AC791N-CAPABILITY-LEDGER.md §4.3 'Monitor mode / raw-RF bypass' row",
+      "why": "UNVERIFIED -- MP_TEST_MODE exists and rf_coexistence_config.h is present, but no public monitor-mode API was found in headers; would need wl_rf lib spelunking / JieLi NDA docs. Verification-debt rule (ledger §5.5): no row-grade evidence, no entry."
+    },
+    {
+      "token": "chip-temp-range",
+      "ledger_ref": "AC791N-CAPABILITY-LEDGER.md §4.5 'Operating temp' row",
+      "why": "UNVERIFIED for the chip locally -- the -40..+85 figure seen belongs to the FLASH datasheet's industrial grade (Puya P25Q80SL), not the SoC. Not a declarable peripheral capability in any case."
+    }
+  ],
+  "skipped_rows_note": "Ledger rows intentionally NOT seeded as capabilities (documented for the overseer): 'Network stacks' (lwIP/mbedTLS/wolfSSL/curl/MQTT/... inventory row -- library inventory, not a declarable peripheral; consumers arrive with wifi-sta/bt-dual), 'Audio server / codecs libs' (SDK library inventory), 'PTA coexistence' (infrastructure detail folded into wifi-sta/bt-dual dependencies), 'Modes STA/AP/P2P' (folded into wifi-sta notes), platform-fact rows (identity, clocks, SRAM arithmetic, cache/MMU) which live in ledger §1-§3, not the capability tables."
+}
