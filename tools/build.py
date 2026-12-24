@@ -4,6 +4,12 @@
 """Build SubCore (the FM-1 core base, on Felucca / SLOOP's platform): the app, the update loader and an installable .fwsc package.
 
   tools/build.py [--release X.Y[-suffix]] [--board fm1|smk37] [--model pro|elite|mke]
+                 [--caps TOKENS] [--overlay NAME]
+
+(--caps: Capability Hub declared features, PR-2; --overlay: declared overlay
+profile whose audited residency.list becomes the enforced SRAM-residency
+contract, PR-3; both default to nothing == the golden-image posture. See
+docs/CAPABILITIES.md.)
 
 Outputs in build/: dinghy.bin (app), loader/ota.bin (update loader),
 dinghy.fwsc (package). See README.md for the toolchain and the SDK.
@@ -38,6 +44,7 @@ sys.path.insert(0, str(SRC / "tools"))
 import fm1pkg_make  # noqa: E402
 import lz4blk  # noqa: E402
 import cap_manifest  # noqa: E402   # Capability Hub PR-1 resolver; PR-2 hooks below consume it
+import overlay_manifest  # noqa: E402   # hub PR-3: declared overlay profiles (firmware/overlays/)
 
 APP_XIP = 0x02000120                # app.bin offset 0 in the XIP map; the SPL jumps here
 APP_SLOT = fm1pkg_make.APP_SLOT
@@ -223,14 +230,19 @@ def residency_list():
     return names
 
 
-def residency_check(syms, at_dis, listed):
+def residency_check(syms, at_dis, listed, list_label="audio_residency.list"):
     """Enforce the residency contract against the LINKED image. Four loud failures, each naming
     the offender: (1) a listed function whose symbol is absent or lands OUTSIDE .audio_text
     (renamed / inlined away / mark dropped); (2) an AG_RESIDENT-marked symbol absent from the
     list (set equality -- a mark with no contract entry); (3) resident code calling into XIP or
     chip ROM (the melodee-style rejection: the flash driver runs with the flash busy, so a call
     out of SRAM into XIP would stall the audio ISR mid-render); (4) a non-empty carve over the
-    owner-approved cap. Returns (errors, notes)."""
+    owner-approved cap. Returns (errors, notes).
+
+    hub PR-3: the gate logic is UNCHANGED -- `listed` may come from a declared overlay profile's
+    audited firmware/overlays/<name>/residency.list instead of the stock list (`list_label` only
+    steers the message text, so stock builds print byte-identical notes). Learn the declared
+    geometry, never sleep: every property below fires exactly as loud under an overlay."""
     errors, notes = [], []
 
     def symaddr(name):
@@ -265,7 +277,7 @@ def residency_check(syms, at_dis, listed):
                       + (" ..." if len(missing) > 8 else ""))
     if unlisted:
         errors.append(f"residency: {len(unlisted)} AG_RESIDENT-marked symbol(s) are NOT in "
-                      f"audio_residency.list (set equality required): {', '.join(unlisted[:8])}")
+                      f"{list_label} (set equality required): {', '.join(unlisted[:8])}")
     if carve_bytes > AUDIO_CAP:
         errors.append(f"residency: .audio_text is {carve_bytes} B, over the owner-approved cap "
                       f"{AUDIO_CAP} B (Q1=(a)) -- trim the list or renegotiate the cap with the owner")
@@ -360,6 +372,84 @@ def cap_resolve(tokens):
     except cap_manifest.Refusal as r:
         sys.stderr.write(f"caps: {r.message}\n")
         raise SystemExit(r.code)
+
+
+def overlay_declared(a=None):
+    """Hub PR-3: the declared overlay profile name for THIS build -- the engine-slot
+    identity an app overlay replaces firmware/src/dinghy.c with.
+
+    Sources, highest precedence first (THE SAME winner-takes-all pattern
+    cap_declared_tokens ships under, so SubFM-1's tools/build_app.py can hand
+    overlay identity over without new plumbing; docs/CAPABILITIES.md
+    'Overlay declarations'):
+      1. --overlay NAME       CLI, comma/space separated (single name expected)
+      2. $FM1_OVERLAY         environment
+      3. overlay.declare      lab-local declaration file at the repo root
+                              (gitignored; one name, '#' comments ok)
+      4. (nothing)            -> (None, "(none)") == the STOCK engine posture
+
+    The engine slot is SINGULAR: one winning source may name exactly ONE
+    overlay. Several different names inside one source refuse (exit 2, usage);
+    the same name repeated inside one source refuses (exit 5, duplicate --
+    never silently de-duplicated). Lower-precedence sources that disagree with
+    the winner are reported as NOTES (visibility, not fatality): precedence
+    decides, exactly as it decides for --caps."""
+    def split_toks(raw):
+        return [t for t in re.split(r"[,\s]+", raw.strip()) if t]
+
+    decls = []                       # (label, tokens) in precedence order
+    cli = getattr(a, "overlay", None) if a is not None else None
+    if cli is not None and cli.strip():
+        decls.append(("--overlay", split_toks(cli)))
+    env = os.environ.get("FM1_OVERLAY")
+    if env is not None and env.strip():
+        decls.append(("$FM1_OVERLAY", split_toks(env)))
+    declare = SRC / "overlay.declare"
+    if declare.is_file():
+        toks = []
+        for ln in declare.read_text().splitlines():
+            s = ln.split("#", 1)[0].strip()
+            if s:
+                toks += split_toks(s)
+        if toks:
+            decls.append(("overlay.declare", toks))
+    if not decls:
+        return None, "(none)"
+
+    label, toks = decls[0]           # precedence decides the winner
+    uniq = sorted(set(toks))
+    if len(uniq) > 1:
+        sys.stderr.write(f"overlay: {label} names {len(uniq)} different overlays "
+                         f"({', '.join(uniq)}) -- the engine slot is SINGULAR, one "
+                         f"overlay per build\n")
+        raise SystemExit(overlay_manifest.EXIT_USAGE)
+    if len(toks) > 1:
+        sys.stderr.write(f"overlay: '{toks[0]}' declared twice via {label} -- "
+                         f"duplicates are refused, never silently de-duplicated\n")
+        raise SystemExit(overlay_manifest.EXIT_DUPLICATE)
+    for lower_label, lower_toks in decls[1:]:
+        if sorted(set(lower_toks)) != uniq:
+            print(f"  note overlay: {lower_label}={','.join(sorted(set(lower_toks)))} "
+                  f"not used ({label} wins by precedence)")
+    return toks[0], label
+
+
+def overlay_resolve(name, source):
+    """Resolve + hygiene-validate the declared overlay profile through the PR-3
+    resolver, preserving its loud refusal family end-to-end: a Refusal exits the
+    build with the resolver's OWN code (usage->2 malformed->3 unknown->4
+    duplicate->5 hygiene->8), message naming the declaration source. Post-link,
+    a residency mismatch under a declared overlay exits 6 (MISMATCH). Returns the
+    validated profile dict, or None for the stock posture."""
+    if name is None:
+        return None
+    try:
+        prof = overlay_manifest.load_profile(name)
+    except overlay_manifest.Refusal as r:
+        msg = r.message[len("overlay: "):] if r.message.startswith("overlay: ") else r.message
+        sys.stderr.write(f"overlay [{source}]: {msg}\n")
+        raise SystemExit(r.code)
+    return prof
 
 
 def cap_gate_feed(resolved, sums, labels, unmeasured, img_len, ram_used, pool_used, cap_defs=()):
@@ -575,6 +665,12 @@ def main():
                          "build (e.g. hw-fft,hw-crc). Precedence: --caps > $FM1_CAPS > caps.declare "
                          "> none. With no declaration the build is the DEFAULT golden-image posture "
                          "(zero additive bytes); see docs/CAPABILITIES.md")
+    ap.add_argument("--overlay", metavar="NAME", default=None,
+                    help="hub PR-3: declared overlay profile (engine-slot identity) under "
+                         "firmware/overlays/NAME -- its audited residency.list becomes the enforced "
+                         "SRAM-residency contract; the gate logic is unchanged. Precedence: --overlay "
+                         "> $FM1_OVERLAY > overlay.declare > none (= stock engine posture). See "
+                         "docs/CAPABILITIES.md 'Overlay declarations'")
     a = ap.parse_args()
     BOARD = (a.board or os.environ.get("BOARD") or "fm1").lower().replace("-", "")
     if BOARD not in BOARD_PREFIX:
@@ -612,12 +708,28 @@ def main():
     # "none declared" note -- the DEFAULT golden-image posture stays byte-identical.
     cap_tokens, cap_src = cap_declared_tokens(a)
     resolved, cap_sums, cap_labels, cap_unmeasured, cap_defs = cap_resolve(cap_tokens)
+    # ---- hub PR-3: declared overlay -> WHICH audited residency contract the UNCHANGED gate
+    # enforces. Resolution happens here too (before any compile): a Refusal exits with the
+    # resolver's own code (family 2/3/4/5/8). With nothing declared this is the None path:
+    # the STOCK list stays the enforced contract and the stock canary baseline keeps gating.
+    # Learn the declared geometry, never sleep: every residency property and every measured
+    # budget gate fires exactly as loud under an overlay (docs/CAPABILITIES.md).
+    ovl_name, ovl_src = overlay_declared(a)
+    ovl = overlay_resolve(ovl_name, ovl_src)
+    if ovl is not None:
+        enforced_names = ovl["residency"]
+        enforced_label = f"firmware/overlays/{ovl['name']}/residency.list"
+        ovl_notes = overlay_manifest.report_lines(ovl, ovl_src)
+    else:
+        enforced_names = listed
+        enforced_label = "audio_residency.list"
+        ovl_notes = overlay_manifest.none_report_lines(len(listed))
     ota = build_loader()
     img, syms, dis, rt, at = build_app(cap_defs)
     errors, notes = check(img, syms, dis, rt)
-    res_errors, res_notes = residency_check(syms, at, listed)
+    res_errors, res_notes = residency_check(syms, at, enforced_names, enforced_label)
     errors += res_errors
-    notes += res_notes
+    notes += res_notes + ovl_notes
     # Cost-accounting FEED into the budget gates (never a replacement): the measured gates in
     # check()/residency_check above stand exactly as they were; the hub adds per-capability
     # attribution + projections next to them, and only fails the build on predictions that are
@@ -653,11 +765,19 @@ def main():
     # PR-2 additive awareness: a build with DECLARED capabilities is likewise a lab/experiment
     # configuration (flag-on geometry differs by design; the parity contract covers the
     # DEFAULT no-declaration path only), so the canary stands down there too. The residency
-    # contract and every measured gate remain fully in force regardless.
+    # contract and every measured gate remain fully in force regardless. hub PR-3 extends
+    # that precedent COHERENTLY (not a parallel system): a DECLARED overlay replaces the
+    # engine slot, so stock-baseline geometry cannot describe it by construction -- the
+    # canary stands down there too, while the overlay's audited residency contract and
+    # EVERY measured budget gate stay in force. A per-overlay geometry baseline would be a
+    # second source of truth for the same property (drift risk); the profile carries the
+    # audit instead (audit_ref + date_audited). Default posture: nothing declared -> the
+    # stock baseline keeps gating exactly as before.
     canary_ok = (os.environ.get("AG_AUDIO_PROFILE") != "1"
                  and os.environ.get("AG_NO_CARVE") != "1"
                  and not os.environ.get("DINGHY_DEFS")
-                 and not cap_defs)
+                 and not cap_defs
+                 and ovl is None)
     if canary_ok:
         r = subprocess.run([sys.executable, str(SRC / "tools" / "check_layout_canary.py"),
                             "--build", str(OUT)], capture_output=True, text=True)
@@ -665,6 +785,10 @@ def main():
             print(("  ok   " if r.returncode == 0 else "  FAIL ") + ln)
         if r.returncode:
             errors.append(f"check_layout_canary.py: exited {r.returncode} (undocumented layout shift)")
+    elif ovl is not None:
+        print(f"  ok   check_layout_canary: stood down for declared overlay '{ovl['name']}' "
+              f"(engine-slot geometry differs by design; PR-2 declared-config precedent extended; "
+              f"audited expectations: firmware/overlays/{ovl['name']}/)")
     else:
         print("  ok   check_layout_canary: skipped (non-canonical config: lab/test/negative-control build)")
     for n in notes:
@@ -672,6 +796,15 @@ def main():
     for e in errors:
         print("  FAIL ", e)
     if errors:
+        if ovl is not None and res_errors:
+            # Declared overlay whose audited expectations contradict the LINKED image:
+            # tampered/stale list vs placed set, carve over cap, XIP call from resident code.
+            # Loud refusal with the MISMATCH family code (6) -- never a silent pass, never
+            # a generic failure that hides WHICH declaration is contradicted.
+            sys.stderr.write(f"overlay: '{ovl['name']}' declared expectations contradict the linked "
+                             f"image ({len(res_errors)} residency violation(s) above) -- refusing; "
+                             f"re-audit the profile or fix the engine\n")
+            raise SystemExit(overlay_manifest.EXIT_MISMATCH)
         raise SystemExit("build: checks failed")
     pkg = fm1pkg_make.ufw(fm1pkg_make.flash_image(img, fm1pkg_make.KEY), ota, PRODUCT)
     (OUT / name).write_bytes(pkg)
