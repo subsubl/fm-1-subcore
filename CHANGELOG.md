@@ -10,9 +10,23 @@ apps pin those tags, never branches.
 
 ## Unreleased
 
-_Applied 2026-12-24: PR-2 (#10 -> main 8c2dd8c) and PR-3 (#11 -> main 3ca1c5dd928f) staged at their merge touches; the PR-1 (#9) bullet was caught up in the first surgery — none of these merges had yet touched CHANGELOG (house convention drafts these at merge time)._
+_Applied 2026-12-24: PR-2 (#10 -> main 8c2dd8c), PR-3 (#11 -> main 3ca1c5d) and PR-4 (#12 -> main 41b6e6b53956) staged at their merge touches; the PR-1 (#9) bullet was caught up in the first surgery — none of these merges had yet touched CHANGELOG (house convention drafts these at merge time)._
 
-- - Capability Hub PR-3: overlay-aware residency-gate unlock -- declared overlay
+- Capability Hub PR-4: generated Capabilities doc -- docs/CAPABILITIES.md is
+  now rendered directly from tools/caps_registry.json by
+  tools/gen_capabilities_doc.py (all 34 entries: four-lens status, gate
+  flags, [E]/[H]/[V] cost labels verbatim, PENDING-MEASUREMENT nulls
+  reported by name+source and never summed, implementation refs; excluded
+  REFUTED/UNVERIFIED claims stay visible by name with ledger reasons;
+  skipped-rows note carried through), with a provenance header, the
+  handwritten prose preserved verbatim via docs/CAPABILITIES.prose.md
+  (phrase-identity asserted against a sha-pinned pre-PR-4 baseline), and a
+  drift-guard suite (tests/caps_doc_test.py, run_tests.sh) with live
+  tamper controls: mutating a registry copy or hand-editing the doc makes
+  --check fail loudly with a regen hint; restoring passes. firmware/,
+  tools/build.py, store.h and CHANGELOG.md zero-diff; anchors x1 intact.
+
+- Capability Hub PR-3: overlay-aware residency-gate unlock -- declared overlay
   profiles (firmware/overlays/<name>/: audited residency.list + attested
   profile.json) let app-engine overlays keep the v0.4 audio guarantees: the
   unchanged carve/residency/XIP-call gate logic judges the DECLARED contract
