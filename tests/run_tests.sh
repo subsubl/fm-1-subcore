@@ -25,6 +25,9 @@ run "SMK-37: velocity, a pad, an outer key, the pitch wheel" env BOARD=smk37 sh 
 run "FM-1 basics: GLOBAL page, click, PLAY, a MIDI clock, bend, sustain, CC 7, all notes off" sh tests/run_host.sh tests/scripts/basics.txt
 run "MIDI clock sync: locked to a master for 5 minutes, no drift (kit_clock.h)" python3 tests/clock_sync_test.py
 run "Capability Hub resolver: registry hygiene, refusal families, cost sums vs hand-computed refs, determinism (tools/cap_manifest.py)" python3 tests/cap_manifest_test.py
+$CC -DFM1_CAPS_HOST_SIM -DFM1_CAP_HWFFT -DFM1_CAP_CRC -Ifirmware/hal -Ifirmware/src -o "$OUT/hub_selftest_host" tests/caps/hub_selftest_host.c
+run "Capability Hub PR-2 host harness: JL_FFT write sequences vs the SDK driver order, zero-copy, refusals (-1/-2/-3/-4), CRC vectors vs the decoded-engine model (tests/caps/hub_selftest_host.c)" "$OUT/hub_selftest_host"
+run "Capability Hub PR-2: gate erasure, vector determinism, independent CRC refs, SDK transcription, build-hook wiring (tests/caps_test.py)" python3 tests/caps_test.py
 $CC -Ifirmware/hal -Ifirmware/src -o "$OUT/backup_test" tests/backup_test.c
 run "backup over SysEx: HELLO, READ, ERASE, WRITE, DONE, the region guard (kit_backup.h)" "$OUT/backup_test"
 
