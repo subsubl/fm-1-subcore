@@ -196,6 +196,42 @@ ok(len(stock_names) == 16 and stock_names[0] == "app_audio"
    "(PR-3 adds beside it, never replaces)")
 
 # --------------------------------------------------------------------------
+# 3b. GO-B gliser profile store integrity (paired SubFM-1 apps/gliser wave).
+#     Hermetic half of the attestation: schema/status/vocabulary, parse rules,
+#     and SUPERSET structure against what THIS tree can witness statically --
+#     kit_clock.h's six marks UNION the platform-spine pair. The engine-side
+#     nine marks (app_audio + eight gl_*) are witnessed by the DEVICE proof
+#     (tests/caps/overlay_gliser_proof.py L1: placed set == list exactly, on a
+#     real pi32v2 build of the paired engine); the expected set is pinned here
+#     so a rename on either side drifts loudly at review time, not silently.
+# --------------------------------------------------------------------------
+gp = om.load_profile("gliser")
+ok(gp["status"] == "candidate" and gp["schema"] == 1 and gp["name"] == "gliser",
+   "gliser: loads from the committed store; status 'candidate'; schema 1; name == dir")
+ok(bool(gp["audit_ref"].strip()) and re.match(om.DATE_RE, gp["date_audited"]),
+   "gliser: carries audit_ref + YYYY-MM-DD attestation (verification-debt culture)")
+kit_src = (ROOT / "firmware" / "src" / "kit_clock.h").read_text()
+kit_marks = set(mark_re.findall(kit_src))
+ok(kit_marks == {"clk_clamp", "clock_quarter", "clk_measure", "clk_latch",
+                 "clk_block", "clock_audio"},
+   f"gliser: kit_clock marks extracted statically {sorted(kit_marks)}")
+GLISER_ENGINE_MARKS = {"app_audio", "gl_slew", "gl_osc", "gl_shift_note", "gl_voice_off",
+                       "gl_voice_on", "gl_render", "gl_pub", "gl_tick"}
+ok(set(gp["residency"]) == GLISER_ENGINE_MARKS | kit_marks | spine_marks,
+   "gliser: audited list == engine marks UNION kit_clock marks UNION spine pair "
+   f"({len(gp['residency'])} names; static twin of the device-proof extraction)")
+ok(gp["residency"][0] == "app_audio",
+   "gliser: house convention -- the ISR entry app_audio leads the list (as stock)")
+ok(all(re.match(om.IDENT_RE, n) for n in gp["residency"]),
+   "gliser: every residency name is a valid C identifier (parse rules identical to stock)")
+gp_tool = str(ROOT / "tools" / "overlay_manifest.py")
+gp_env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "VIRTUAL_ENV")}
+r = subprocess.run([sys.executable, gp_tool, "--resolve", "gliser"], capture_output=True,
+                   text=True, env=gp_env, cwd=str(ROOT))
+ok(r.returncode == 0 and "gliser declared" in r.stdout and "17 function(s)" in r.stdout,
+   "cli: --resolve gliser reports the profile + 17-function contract")
+
+# --------------------------------------------------------------------------
 # 4. report shapes
 # --------------------------------------------------------------------------
 rl = om.report_lines(fp, "$FM1_OVERLAY")
