@@ -37,6 +37,7 @@ LDR = OUT / "loader"
 sys.path.insert(0, str(SRC / "tools"))
 import fm1pkg_make  # noqa: E402
 import lz4blk  # noqa: E402
+import cap_manifest  # noqa: E402   # Capability Hub PR-1 resolver; PR-2 hooks below consume it
 
 APP_XIP = 0x02000120                # app.bin offset 0 in the XIP map; the SPL jumps here
 APP_SLOT = fm1pkg_make.APP_SLOT
@@ -318,9 +319,101 @@ def layout_dump(syms, img_len, hdr):
     (OUT / "layout.json").write_text(json.dumps(doc, indent=1, sort_keys=True) + "\n")
 
 
-def build_app():
+def cap_declared_tokens(a=None):
+    """Capability Hub PR-2: the declared-feature list for THIS build.
+
+    Sources, highest precedence first (documented in docs/CAPABILITIES.md):
+      1. --caps TOKENS        CLI, comma/space separated
+      2. $FM1_CAPS            environment, comma/space separated
+      3. caps.declare         lab-local declaration file at the repo root
+                              (gitignored; tokens, # comments, blank lines ok)
+      4. (nothing)            -> [] == the DEFAULT golden-image posture
+
+    App-side app.json feature declarations arrive through SubFM-1 coordination
+    (its builder will pass them down as --caps); this repo never reads another
+    project's manifests itself."""
+    cli = getattr(a, "caps", None) if a is not None else None
+    if cli is not None:
+        return [t for t in re.split(r"[,\s]+", cli.strip()) if t], "--caps"
+    env = os.environ.get("FM1_CAPS")
+    if env is not None and env.strip():
+        return [t for t in re.split(r"[,\s]+", env.strip()) if t], "$FM1_CAPS"
+    declare = SRC / "caps.declare"
+    if declare.is_file():
+        toks = []
+        for ln in declare.read_text().splitlines():
+            s = ln.split("#", 1)[0].strip()
+            if s:
+                toks += [t for t in re.split(r"[,\s]+", s) if t]
+        return toks, "caps.declare"
+    return [], "(none)"
+
+
+def cap_resolve(tokens):
+    """Resolve declared tokens through the PR-1 resolver, preserving its loud
+    refusal family end-to-end: a Refusal exits the build with the resolver's OWN
+    code (usage->2 .. hygiene->8), message prefixed with the declaration source.
+    Returns (resolved, sums, labels, unmeasured, defs) on success -- the exact
+    tuple cap_manifest.resolve_for_build documents for this hook."""
+    try:
+        return cap_manifest.resolve_for_build(tokens)
+    except cap_manifest.Refusal as r:
+        sys.stderr.write(f"caps: {r.message}\n")
+        raise SystemExit(r.code)
+
+
+def cap_gate_feed(resolved, sums, labels, unmeasured, img_len, ram_used, pool_used, cap_defs=()):
+    """Cost accounting FEEDING the existing budget gates (never replacing them).
+
+    Returns (notes, errors). Notes are the resolver's per-capability + summed
+    lines (house 'caps: ...' style) PLUS projections of the declared estimates
+    onto the MEASURED image (image+sums vs the app slot, ram+sums vs 96 KiB,
+    pool+sums vs 344064) so the report attributes headroom consumption instead
+    of only reporting totals. Errors fire only on predictions impossible on
+    their face -- a summed estimate exceeding the WHOLE ceiling for its field --
+    naming the culprit capabilities. The measured gates in check() keep judging
+    the linked image exactly as before; PENDING-MEASUREMENT fields (value:null)
+    are reported by name and excluded from sums and projections -- a guessed
+    zero can never sneak past."""
+    notes = []
+    errors = []
+    try:
+        import cap_manifest
+        notes += cap_manifest.cap_report_lines(resolved, sums, labels, unmeasured)
+    except Exception:                                   # pragma: no cover
+        pass
+    if cap_defs:
+        # Define-threading proof, visible in the build report: the exact -D strings
+        # the resolver emitted and build_app() appended to the app CFLAGS.
+        notes.append("caps: defs threaded into app CFLAGS: " + " ".join(cap_defs))
+    if not resolved:
+        return notes, errors
+    projections = (("xip_bytes", img_len, APP_SLOT, "app slot"),
+                   ("ram_bytes", ram_used, 96 * 1024, "96 KiB RAM"),
+                   ("pool_bytes", pool_used, 344064, "344064 B pool"))
+    for f, measured, ceil, cname in projections:
+        est = sums.get(f, 0)
+        notes.append(f"caps: projection {f} +{est} B (estimated) on measured {measured} B "
+                     f"-> {measured + est} B of {cname} ({ceil} B)")
+        if est > ceil:
+            culprits = ", ".join(c["name"] for c in resolved
+                                 if isinstance(c["cost_class"].get(f), dict)
+                                 and c["cost_class"][f].get("value"))
+            errors.append(f"caps: summed {f} estimate {est} B exceeds the entire {cname} "
+                          f"ceiling ({ceil} B) -- culprits: {culprits}")
+    if unmeasured:
+        notes.append(f"caps: {len(unmeasured)} field(s) PENDING MEASUREMENT -- projections exclude "
+                     f"them (budget gates judge the measured image; pending estimates are never "
+                     f"zero-filled): " + "; ".join(unmeasured))
+    return notes, errors
+
+
+def build_app(cap_defs=()):
     flags = [*CFLAGS, *BOARD_DEFS[BOARD], "-Ifirmware/hal", "-Ifirmware/src", "-Ifirmware/gen", f'-DFELUCCA_ID="{PRODUCT}"',
              f'-DAPP_VER="{VERSION or "0.0"}"']
+    flags += list(cap_defs)               # Capability Hub PR-2: -DFM1_CAP_* gates threaded by the
+                                          # resolver (BOARD_DEFS sibling). DEFAULT posture: empty ->
+                                          # the compile line is byte-identical to pre-PR-2 builds.
     if BOARD == "smk37":
         if not re.fullmatch(r"[A-Z0-9]{1,7}", DATA_FAMILY):
             raise SystemExit("DATA_FAMILY: 1..7 of A-Z 0-9")
@@ -477,6 +570,11 @@ def main():
     ap.add_argument("--model", choices=sorted(MODELS), default=None,
                     help="smk37: the model name, pro (default), elite or mke (default: $MODEL, else pro)")
     ap.add_argument("--sdk", type=Path, help="JieLi AC79 SDK checkout (default: $AC79_SDK)")
+    ap.add_argument("--caps", metavar="TOKENS", default=None,
+                    help="Capability Hub: comma/space-separated feature tokens to declare for this "
+                         "build (e.g. hw-fft,hw-crc). Precedence: --caps > $FM1_CAPS > caps.declare "
+                         "> none. With no declaration the build is the DEFAULT golden-image posture "
+                         "(zero additive bytes); see docs/CAPABILITIES.md")
     a = ap.parse_args()
     BOARD = (a.board or os.environ.get("BOARD") or "fm1").lower().replace("-", "")
     if BOARD not in BOARD_PREFIX:
@@ -507,12 +605,32 @@ def main():
             print(f"warning: SDK {rel} differs from AC79NN_SDK_V1.2.1; the package will not match the reference")
     OUT.mkdir(parents=True, exist_ok=True)
     listed = residency_list()                    # (fails BEFORE any compile on an empty/missing list)
+    # ---- Capability Hub PR-2: declared features -> -DFM1_CAP_* defines + cost accounting.
+    # Resolution happens HERE (after residency_list, before any compile) per the contract in
+    # tools/cap_manifest.py's module docstring; a Refusal exits with the resolver's own code.
+    # With nothing declared this is the [] path: zero defines, zero report lines beyond the
+    # "none declared" note -- the DEFAULT golden-image posture stays byte-identical.
+    cap_tokens, cap_src = cap_declared_tokens(a)
+    resolved, cap_sums, cap_labels, cap_unmeasured, cap_defs = cap_resolve(cap_tokens)
     ota = build_loader()
-    img, syms, dis, rt, at = build_app()
+    img, syms, dis, rt, at = build_app(cap_defs)
     errors, notes = check(img, syms, dis, rt)
     res_errors, res_notes = residency_check(syms, at, listed)
     errors += res_errors
     notes += res_notes
+    # Cost-accounting FEED into the budget gates (never a replacement): the measured gates in
+    # check()/residency_check above stand exactly as they were; the hub adds per-capability
+    # attribution + projections next to them, and only fails the build on predictions that are
+    # impossible on their face (a summed estimate over a WHOLE ceiling), naming culprits.
+    def _sym(name):
+        m = re.search(r"^([0-9a-f]+) .*\s" + name + r"$", syms, re.M)
+        return int(m.group(1), 16) if m else 0
+    ram_used = max(0, _sym("_bss_end") - 0x01C08000)
+    pool_used = max(0, _sym("_pool_end") - 0x01C20000)
+    cap_notes, cap_errors = cap_gate_feed(resolved, cap_sums, cap_labels, cap_unmeasured,
+                                          len(img), ram_used, pool_used, cap_defs)
+    notes += cap_notes
+    errors += cap_errors
     layout_dump(syms, len(img), tc("common/bin/objdump", "-h", OUT / "dinghy.elf"))
     hal_err = mmio_check()
     errors += hal_err
@@ -531,10 +649,15 @@ def main():
     # fails the build loudly, naming every moved entry.
     # Skipped for non-canonical configurations that intentionally reshape the image (lab
     # profiler builds grow .noinit; AG_NO_CARVE is a negative control; extra DINGHY_DEFS are
-    # test knobs) -- the canary gates SHIPPING geometry, not experiments.
+    # test knobs) -- the canary gates SHIPPING geometry, not experiments. Capability-Hub
+    # PR-2 additive awareness: a build with DECLARED capabilities is likewise a lab/experiment
+    # configuration (flag-on geometry differs by design; the parity contract covers the
+    # DEFAULT no-declaration path only), so the canary stands down there too. The residency
+    # contract and every measured gate remain fully in force regardless.
     canary_ok = (os.environ.get("AG_AUDIO_PROFILE") != "1"
                  and os.environ.get("AG_NO_CARVE") != "1"
-                 and not os.environ.get("DINGHY_DEFS"))
+                 and not os.environ.get("DINGHY_DEFS")
+                 and not cap_defs)
     if canary_ok:
         r = subprocess.run([sys.executable, str(SRC / "tools" / "check_layout_canary.py"),
                             "--build", str(OUT)], capture_output=True, text=True)
