@@ -10,9 +10,24 @@ apps pin those tags, never branches.
 
 ## Unreleased
 
-_Applied 2026-12-24 at merge of Capability-Hub PR-2 (#10 -> main 8c2dd8c); PR-1 (#9) bullet caught up in the same surgery — neither merge had yet touched CHANGELOG (house convention drafts these at merge time)._
+_Applied 2026-12-24: PR-2 (#10 -> main 8c2dd8c) and PR-3 (#11 -> main 3ca1c5dd928f) staged at their merge touches; the PR-1 (#9) bullet was caught up in the first surgery — none of these merges had yet touched CHANGELOG (house convention drafts these at merge time)._
 
-- - Capability Hub PR-2: hardware FFT (JL_FFT) and CRC16 (JL_CRC) wired behind
+- - Capability Hub PR-3: overlay-aware residency-gate unlock -- declared overlay
+  profiles (firmware/overlays/<name>/: audited residency.list + attested
+  profile.json) let app-engine overlays keep the v0.4 audio guarantees: the
+  unchanged carve/residency/XIP-call gate logic judges the DECLARED contract
+  instead of rejecting every engine-slot replacement, measured budget gates
+  judge overlay builds as stock, the layout canary extends PR-2's
+  declared-config stand-down (announced, never silent), and tampered/unknown/
+  malformed/duplicate declarations refuse loudly with distinct exit codes
+  (family 2/3/4/5/6/8). Declaration channel mirrors the caps precedence
+  (--overlay > $FM1_OVERLAY > overlay.declare > none) so builders relay
+  identity without new plumbing. Default posture byte-identical on all four
+  board configs (PRE/POST golden-parity chain, goldens re-matched); anchors
+  x1 intact; store.h, stock list, registry, CHANGELOG and the bench
+  quarantine untouched.
+
+- Capability Hub PR-2: hardware FFT (JL_FFT) and CRC16 (JL_CRC) wired behind
   FM1_CAP_HWFFT / FM1_CAP_CRC feature flags (declared via --caps, $FM1_CAPS or
   caps.declare; resolved by tools/cap_manifest.py). SDK-transcribed register
   sequences, internal-RAM operand invariant, zero-copy runners, bounded-spin
