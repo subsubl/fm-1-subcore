@@ -1,0 +1,23 @@
+# slot-fixture -- audited SRAM-residency contract (hub PR-3, acceptance A3).
+# Parse rules are IDENTICAL to firmware/audio_residency.list: one function name
+# per line, '#' comments and blank lines ignored. tools/build.py::residency_check
+# (gate logic UNCHANGED by PR-3) enforces set equality in BOTH directions:
+#   * every name below must resolve to a symbol placed INSIDE .audio_text;
+#   * every AG_RESIDENT-marked symbol in the linked image must appear below.
+# Plus the stock properties, verbatim: no XIP/ROM calls from resident code,
+# carve within the owner-approved 32 KiB cap.
+#
+# Derivation (the audit procedure, as committed for production profiles too):
+#   engine's own marks   : fx_tri, fx_render
+#                          (tests/caps/overlay_fixture/engine_slot_fixture.c)
+#   platform-spine pair  : ag_shed_take, ag_kill_fade_step
+#                          (inherited by EVERY device build via
+#                           platform.c -> audio_guarantee.h; stock or overlay)
+# Verified by: tools/overlay_manifest.py --resolve slot-fixture (hygiene) and
+# tests/caps/overlay_device_proof.py (positive leg = real device build whose
+# placed set must equal this list exactly; tamper legs must refuse with family
+# code 6). Re-audit procedure: firmware/overlays/README.md.
+fx_tri
+fx_render
+ag_shed_take
+ag_kill_fade_step

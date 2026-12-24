@@ -28,6 +28,7 @@ run "Capability Hub resolver: registry hygiene, refusal families, cost sums vs h
 $CC -DFM1_CAPS_HOST_SIM -DFM1_CAP_HWFFT -DFM1_CAP_CRC -Ifirmware/hal -Ifirmware/src -o "$OUT/hub_selftest_host" tests/caps/hub_selftest_host.c
 run "Capability Hub PR-2 host harness: JL_FFT write sequences vs the SDK driver order, zero-copy, refusals (-1/-2/-3/-4), CRC vectors vs the decoded-engine model (tests/caps/hub_selftest_host.c)" "$OUT/hub_selftest_host"
 run "Capability Hub PR-2: gate erasure, vector determinism, independent CRC refs, SDK transcription, build-hook wiring (tests/caps_test.py)" python3 tests/caps_test.py
+run "Capability Hub PR-3: overlay-aware gates -- resolver refusal families, declaration precedence, gate-logic invariance under declared profiles, fixture/store integrity (tests/overlay_test.py)" python3 tests/overlay_test.py
 $CC -Ifirmware/hal -Ifirmware/src -o "$OUT/backup_test" tests/backup_test.c
 run "backup over SysEx: HELLO, READ, ERASE, WRITE, DONE, the region guard (kit_backup.h)" "$OUT/backup_test"
 
