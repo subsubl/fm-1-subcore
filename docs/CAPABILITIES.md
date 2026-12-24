@@ -57,12 +57,90 @@ reported by name and excluded from sums -- never zero-filled.
   (same cpu.a member), not this engine; 32-bit behaviour UNVERIFIED ->
   `fm1_caps_crc32` does not exist until a bench dump proves it (ledger §5.5).
 
+## Overlay declarations (hub PR-3)
+
+App overlays REPLACE the engine slot: SubFM-1's builder lays one app C file
+onto `firmware/src/dinghy.c` in a copied workspace. The v0.4 audio-guarantee
+gates (the 32 KiB `.audio_text` carve contract + the layout canary) were built
+for the STOCK engine geometry and therefore rejected every legitimate overlay
+build -- an empirical rejection record lives SubFM-1-side (x-wave
+`apps/subtest/TECHNICAL.md` §17.3; read-only reference, never edited here).
+PR-3's ruling: the gates LEARN DECLARED overlay geometry instead of
+blanket-rejecting deltas. This is NOT a disable switch.
+
+Precedence, highest first (the same winner-takes-all pattern as declared
+features above -- SubFM-1's `tools/build_app.py` relays overlay identity
+through it WITHOUT new plumbing):
+
+1. `--overlay NAME` on `tools/build.py`
+2. `$FM1_OVERLAY=NAME` environment
+3. `overlay.declare` file at the repo root (gitignored; one name, `#` comments)
+4. nothing -> DEFAULT posture: stock engine, stock residency list, stock
+   canary baseline -- byte-identical golden image (parity chain in the PR body)
+
+The engine slot is SINGULAR: two different names inside one declaration source
+refuse (exit 2); the same name repeated refuses (exit 5). Across sources,
+precedence decides and lower-precedence disagreements are printed as notes --
+visible, not fatal.
+
+Storage: committed profiles under `firmware/overlays/<name>/`:
+
+- `profile.json` -- strict schema 1 (unknown keys refuse): `name` (kebab-case,
+  MUST equal the directory), `title`, `engine_slot` (only
+  `firmware/src/dinghy.c` is supported), `status`
+  (`fixture`/`candidate`/`audited`), `audit_ref` + `date_audited`
+  (verification-debt culture: nothing enters without an attestation), optional
+  `notes`.
+- `residency.list` -- the overlay's audited SRAM-residency contract; parse
+  rules identical to `firmware/audio_residency.list` (one C identifier per
+  line, `#` comments, blanks ignored). Empty refuses (Q1=(a) doctrine
+  travels); duplicates refuse; non-identifiers refuse.
+
+Enforcement: `tools/build.py::residency_check` logic is UNCHANGED -- with an
+overlay declared it judges the profile's list instead of the stock list, with
+every property in force: non-empty contract, every listed name placed inside
+`.audio_text`, set equality against the AG_RESIDENT marks (both directions),
+no XIP/ROM calls from resident code, carve within the owner-approved 32 KiB
+cap. The stock list stays a tree-health invariant (parsed and required
+non-empty) even for overlay builds. Every measured budget gate (image slot,
+RAM, pool, mul64 erratum, pool headroom) judges an overlay build exactly as a
+stock build. The layout canary stands down for declared overlays by extending
+PR-2's declared-config precedent (announced in the build report, never
+silent); a per-overlay geometry baseline would be a second source of truth for
+the same property (drift risk), so the profile carries the audit instead.
+
+Refusal family (`tools/overlay_manifest.py`; numbered to mirror
+`cap_manifest.py` where the semantic classes correspond -- 6/7 are reserved
+and NEVER reused for another meaning):
+
+| Code | Class | Fires on |
+|---|---|---|
+| 0 | OK | resolved |
+| 2 | USAGE | bad arguments; >1 name in one source; missing root/profile files when declared |
+| 3 | MALFORMED | name violates the kebab vocabulary; invalid JSON; non-identifier list lines |
+| 4 | UNKNOWN | no `firmware/overlays/<name>/` (close-match hints offered) |
+| 5 | DUPLICATE | repeated name in one source; duplicate list entries |
+| 6 | MISMATCH | post-link: declared expectations contradict the LINKED image (tampered/stale audited list vs placed set, carve over cap, XIP call from resident code) -- raised by `tools/build.py` |
+| 8 | HYGIENE | profile data violates its own contract (strict keys, engine-slot lock, empty list, bad status/date/attestation) |
+
+Proofs: `tests/overlay_test.py` (host suite wired into `run_tests.sh`:
+refusal families, precedence, gate-logic invariance, fixture/store integrity)
+and `tests/caps/overlay_device_proof.py` (DEVICE leg: mirrors the builder's
+workspace procedure -- copytree + engine-slot overlay + `build.sh` -- positive
+control L1 plus tamper/unknown/malformed/duplicate negatives L2-L6 plus the
+default-in-harness parity leg L7). Production profiles for real SubFM-1 apps
+(subtest/x-wave, twoop) are committed during the coordinated re-pin window --
+owner word pending; see `firmware/overlays/README.md` for the audit procedure.
+
 ## Testing
 
 - `tests/run_tests.sh` wires: PR-1 resolver suite, PR-2 host harness
-  (deterministic stdout, twice), and `tests/caps_test.py` (erasure, vector
+  (deterministic stdout, twice), `tests/caps_test.py` (erasure, vector
   determinism, independent CRC references, SDK transcription, build-hook
-  wiring incl. negative tests).
+  wiring incl. negative tests), and `tests/overlay_test.py` (PR-3: overlay
+  resolver refusal families, declaration precedence, gate-logic invariance
+  under declared profiles, fixture/store integrity; DEVICE leg via
+  `tests/caps/overlay_device_proof.py`, run separately like the bench leg).
 - Bench leg: `tests/caps/bench_run.sh` builds the armed lab image; readout
   procedure + measurement log in `tests/caps/BENCH-RESULTS.md`. Nothing may be
   upgraded [E]->[H] without a dated iron measurement there.
