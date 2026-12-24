@@ -208,16 +208,17 @@
       "class": "gated",
       "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §4.1 'Hardware FFT/IFFT' row",
       "ledger_class": "VERIFIED",
-      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": null, "subcore_surfaces": false},
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": null, "subcore_surfaces": true},
       "flag_gate_name": "FM1_CAP_HWFFT",
+      "implementation_ref": "PR-2 (caps/hub-pr2): firmware/hal/fm1_caps.h (JL_FFT CON@0x1EE0400/CADR@0x1EE0404 primitives; start-poll-clear sequence transcribed from SDK apps/common/jl_math/jl_fft.c vc_hw_fft/vc_hw_ifft + fftvec_math_drv.h config tables); firmware/src/caps_hub.h (config-word selector, internal-RAM window invariant [_rt_start,0x01C80000), zero-copy runner, bounded-spin hang guard); firmware/src/caps_selftest.c (device bench leg, .noinit readout fm1_caps_st); cross-validation: tests/caps/hub_selftest_host.c (host sim) + committed deterministic vectors tests/caps/vectors/hub_vectors.json <-> firmware/src/caps_vectors.h; wiring: tools/build.py resolve_for_build hook (--caps/$FM1_CAPS/caps.declare)",
       "cost_class": {
-        "xip_bytes": {"value": 6144, "label": "E", "source": "estimate: SDK apps/common/jl_math/jl_fft.c driver pull-in + zero-copy wrapper; refine against a real map at the PR-2 link"},
+        "xip_bytes": {"value": 6144, "label": "E", "source": "estimate: SDK apps/common/jl_math/jl_fft.c driver pull-in + zero-copy wrapper; refine against a real map at the PR-2 link. PR-2 MEASURED (host builds, fm1): declared-but-uncalled delta 0 B -- image sha256-identical to golden (inline-only API dead-strips until an app calls it); armed-selftest lab build +33016 B (vectors+selftest code, NON-canonical config). Label stays [E]: true additive cost depends on caller usage patterns that do not exist in base fw yet"},
         "ram_bytes": {"value": 0, "label": "E", "source": "estimate: no static RAM assumed; operands must live in internal RAM (ledger §4.1/sidou) -- staging counted under pool_bytes"},
         "pool_bytes": {"value": 8192, "label": "E", "source": "estimate: FFT1024 operand staging in internal RAM; final sizing at PR-2 (SDK's own driver copies in/out -- jl_fft.c memcpy stage; wrapper target is zero-copy)"},
         "isr_cycles_or_frames": {"value": 16262, "label": "V", "source": "SDK apps/common/jl_math/fftvec_math_drv.h cycle tables via ledger §4.1: FFT1024=16262 cyc; FFT256=3456; FFT128=1660 (non-pow2 sizes supported incl. 10-2048 pt range)"}
       },
       "dependencies": ["operand buffers in internal RAM (ledger §4.1)", "IRQ_FFT_IDX shared with nothing else in core; spinlock-guarded wrappers exist in SDK (jl_fft.c ~390)"],
-      "notes": "DEFINITIVE YES -- driver lives under apps/common/jl_math/, not include_lib/driver/ (ledger §4.1 answers the 'no HW-FFT header' question). FIRST cap to prove the hub pipeline (ledger §7.1 #1): serves spectrum displays, RTA-adjacent analysis. Soft fallbacks coexist in SDK (kiss_fft.c, flfft_core_pi32v2.c). fm1_routes null: chip-internal peripheral, no board routing applies."
+      "notes": "DEFINITIVE YES -- driver lives under apps/common/jl_math/, not include_lib/driver/ (ledger §4.1 answers the 'no HW-FFT header' question). FIRST cap to prove the hub pipeline (ledger §7.1 #1): serves spectrum displays, RTA-adjacent analysis. Soft fallbacks coexist in SDK (kiss_fft.c, flfft_core_pi32v2.c). fm1_routes null: chip-internal peripheral, no board routing applies. PR-2 WIRED behind FM1_CAP_HWFFT: pow2 complex+real sets surfaced (non-pow2 supported by silicon per ledger §4.1 but table extension deferred -- additive, needs its own row-grade evidence); polling mode only (IRQ_FFT_IDX=57 interrupt path remains ledger debt); internal-RAM operand window enforced in HAL ([_rt_start, 0x01C80000), violations refused -1/-2 BEFORE any register write); ZERO-COPY honored: caller buffer addresses go verbatim into the config block iadr/oadr (SDK wrapper staging jl_fft.c:388-395 deliberately NOT inherited -- documented deviation from SDK semantics, not a silent break); bounded-spin hang guard replaces the SDK's unbounded poll. Cross-validation: committed deterministic vectors vs fixed-point radix-2 reference R2 + exact-DFT R1 (tolerances derived at generation time from the references' own deviation, never tuned against hardware); silicon numerical correctness PENDING first bench run (verification-debt rule §5.5) -- see tests/caps/BENCH-RESULTS.md; the 16262-cycle figure stays vendor-published [V] until an iron measurement earns [H]."
     },
     {
       "name": "hw-vector",
@@ -395,16 +396,17 @@
       "class": "gated",
       "ledger_row_ref": "AC791N-CAPABILITY-LEDGER.md §5.1 roll-up (AES/SHA/CRC/TRNG VERIFIED block) + §7.1 #2 recommendation; core SW precedent: tools/build.py crc16 (CCITT) over store regions",
       "ledger_class": "VERIFIED",
-      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": null, "subcore_surfaces": false},
+      "status": {"silicon_can": true, "sdk_exposes": true, "fm1_routes": null, "subcore_surfaces": true},
       "flag_gate_name": "FM1_CAP_CRC",
+      "implementation_ref": "PR-2 (caps/hub-pr2): firmware/hal/fm1_caps.h (JL_CRC FIFO@0x13500 WO / REG@0x13504 RW streaming primitives; engine family decoded from cpu/wl82/liba/cpu.a crc16.c.o LLVM-IR disassembly: poly 0x1021 MSB-first, init-configurable REG seed, FIXED-FUNCTION -- no poly register exists); firmware/src/caps_hub.h fm1_caps_crc16()/fm1_caps_crc16_chain() service + endurance duty statement; cross-validation: tests/caps/hub_selftest_host.c vs decoded-engine model + tools/build.py crc16 (in-repo SW reference) + published check value '123456789'->0x31C3; wiring: tools/build.py resolve_for_build hook",
       "cost_class": {
-        "xip_bytes": {"value": 512, "label": "E", "source": "estimate: JL_CRC register wrappers only; replaces SW crc16 in hot paths (ledger §7.1 #2 'trivially safe')"},
+        "xip_bytes": {"value": 512, "label": "E", "source": "estimate: JL_CRC register wrappers only; replaces SW crc16 in hot paths (ledger §7.1 #2 'trivially safe'). PR-2 MEASURED (host builds, fm1): declared-but-uncalled delta 0 B -- image sha256-identical to golden (inline-only API dead-strips); label stays [E] until a caller-bearing map exists"},
         "ram_bytes": {"value": 0, "label": "E", "source": "estimate: none"},
         "pool_bytes": {"value": 0, "label": "E", "source": "estimate: none"},
         "isr_cycles_or_frames": null
       },
       "dependencies": [],
-      "notes": "PR-2 candidate alongside hw-fft (ledger §6.3 stream plan). CRC-checked stores rewrite sectors: erase-cycle budget belongs in the cost table when this lands (ledger §6.4 flash-endurance row); wear levelling via existing NSLOT store."
+      "notes": "PR-2 candidate alongside hw-fft (ledger §6.3 stream plan). CRC-checked stores rewrite sectors: erase-cycle budget belongs in the cost table when this lands (ledger §6.4 flash-endurance row); wear levelling via existing NSLOT store. PR-2 WIRED behind FM1_CAP_CRC: hardware CRC16 ONLY (poly 0x1021 MSB-first family == tools/build.py crc16 == ota.c ota_crc16; published check '123456789'->0x31C3 XMODEM verified). The SDK's standalone CRC32() is TABLE-DRIVEN SOFTWARE (crc32_table inside the same cpu.a member), NOT this engine; 32-bit behaviour UNVERIFIED -> fm1_caps_crc32 deliberately does not exist until a bench dump proves it (§5.5). FLASH-ENDURANCE DUTY: RAM-resident data checksumming is ENDURANCE-NEUTRAL (pure register traffic, zero extra flash ops vs the SW CRC it replaces; store saves keep their existing erase/write pattern). MUST NOT: (1) motivate NEW periodic verification sweeps over flash-resident sectors -- would spend ~100k-cycle erase budget the SW CRC never spent; adoption must state its rewrite policy first; (2) run in-place check-and-fix loops bypassing ag_erase_gate_wait()/silence discipline; (3) ever run from app_audio/ISR -- REG is shared engine state with no save/restore contract (main-loop only, single owner). store.h kept ZERO-DIFF (no genuine requirement arose)."
     },
     {
       "name": "trng-aes-sha",

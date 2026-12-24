@@ -32,6 +32,19 @@ static void clock_rt(uint32_t st);
 #define MIDI_RT_HOOK(st) clock_rt(st)           /* clock and transport as they arrive (usb.c, midi_uart.c): kit_clock.h */
 #define LCD_MIRROR 1                            /* what is painted also goes to FM-1 Mirror: kit_mirror.h */
 #include "platform.c"
+/* Capability Hub (PR-2): flag-gated accelerator surface (JL_FFT / JL_CRC). DEFAULT
+ * posture -- tools/build.py threads no -DFM1_CAP_* because nothing is declared -- erases
+ * everything below at preprocessor level: zero bytes, zero pins, golden-image parity
+ * re-proved by the byte-identical default rebuild. Declarations arrive via --caps /
+ * $FM1_CAPS / caps.declare (resolved by tools/cap_manifest.py; docs/CAPABILITIES.md). */
+#if defined(FM1_CAP_HWFFT) || defined(FM1_CAP_CRC)
+#include "caps_hub.h"
+#endif
+#if defined(FM1_CAP_SELFTEST) && (defined(FM1_CAP_HWFFT) || defined(FM1_CAP_CRC))
+#include "caps_selftest.c"     /* bench leg: committed vectors through the real engines,
+                                * armed by DINGHY_DEFS=-DFM1_CAP_SELFTEST=1 (non-canonical
+                                * build class, like the AG lab knobs); empty otherwise */
+#endif
 /* The Audio Guarantee spine (firmware/src/audio_guarantee.h): on the device platform.c has
  * already included it; on the computer (DINGHY_HOST) this include brings the pure-logic ring,
  * ladder and plane helpers into THIS translation unit, so the engine below is the same source
@@ -443,6 +456,11 @@ static void app_main(void)
     clock_set_sync(set.sync_int);
     click_on = set.click;
     link_set(set.link);
+#if defined(FM1_CAP_SELFTEST) && (defined(FM1_CAP_HWFFT) || defined(FM1_CAP_CRC))
+    fm1_caps_selftest();       /* Capability Hub bench leg: once at boot, MAIN-LOOP context
+                                * (caps_hub.h contract #3 -- never from app_audio/ISR); results
+                                * land in the .noinit block fm1_caps_st for probe readout */
+#endif
 
     draw_head();
 
