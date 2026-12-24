@@ -54,3 +54,15 @@ procedure, exercised end-to-end by the `slot-fixture` test asset:
   engine-slot replacement (`tests/caps/overlay_fixture/engine_slot_fixture.c`),
   proving the mechanism end-to-end on real device builds. NOT a shipping
   instrument; never cited as an app attestation.
+- `gliser/` -- PRODUCTION CANDIDATE (status `candidate`, audited 2026-12-24):
+  the GO-B coupled game-overlay POC engine from the PAIRED SubFM-1 repo
+  (`apps/gliser/src/app.c` -- GLISER Sound System, Slovene for speedboat).
+  First FM-1 firmware to combine a game overlay WITH the audio-guarantee
+  machinery: fixed-ring activity coupling published from the transport ticks,
+  consumed with the "far behind: latest only" clamp. Residency contract: 17
+  functions (engine marks UNION kit_clock marks UNION spine pair), extracted
+  from the real pi32v2 device build by
+  `tests/caps/overlay_gliser_proof.py` (L1 placed-set == list exactly). The
+  fixture above stays untouched by this wave; promotion `candidate -> audited`
+  awaits the owner's coordinated re-pin window. Declaration relay:
+  `FM1_OVERLAY=gliser` (builder passthrough; name == SubFM-1 app id exactly).

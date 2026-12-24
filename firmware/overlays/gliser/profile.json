@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "name": "gliser",
+  "title": "GLISER Sound System -- coupled game-overlay POC (SubFM-1 apps/gliser, GO-B wave)",
+  "engine_slot": "firmware/src/dinghy.c",
+  "status": "candidate",
+  "audit_ref": "GO-B prototype wave (owner-directed, 2026-12-24): placed set extracted from the REAL pi32v2 device build (JieLi toolchain ~/.jieli/toolchain, AC79 SDK) of SubFM-1 apps/gliser/src/app.c laid onto the firmware/src/dinghy.c slot with FM1_OVERLAY=gliser declared -- builder-workspace procedure mirrored from tools/build_app.py / tests/caps/overlay_device_proof.py SETUP. Paired draft PR: subsubl/SubFM-1#18 (app id 'gliser' == this profile name == the FM1_OVERLAY value, exactly). Set = the engine's nine AG_RESIDENT marks UNION kit_clock.h's six marks UNION the two platform-spine helpers every device build inherits via platform.c -> audio_guarantee.h. Re-audit procedure: firmware/overlays/README.md.",
+  "date_audited": "2026-12-24",
+  "notes": "Production-candidate profile for the GO-B coupled game-overlay proof of concept: the first FM-1 firmware to combine a game overlay WITH the audio-guarantee machinery (scene survey: nobody among 583 catalogued firmwares has). Status 'candidate' until the owner's coordinated re-pin window promotes it; the fixture asset (slot-fixture) is untouched by this wave. The engine ships WITHOUT saves (zero storage calls), honours the P2 shed handshake in shape on spine-era bases, and carries zero RNG in its audio path (R3 scan-tested on the SubFM-1 side). Presentation is theme-neutral (speedboat-on-water default skin, owner may brand later); mechanics are the contracted minimum: fixed-ring activity coupling with 'far behind: latest only' clamp + frame governor (R1)."
+}
