@@ -8,6 +8,22 @@ on the live catalog; repoint landed as ONE coordinated two-repo edit with SubFM-
 literal generations ([docs/APPS-INTERFACE.md](docs/APPS-INTERFACE.md), Decision log). Tags follow `subcore-vX.Y`;
 apps pin those tags, never branches.
 
+## Unreleased
+
+_Applied 2026-12-24 at merge of Capability-Hub PR-2 (#10 -> main 8c2dd8c); PR-1 (#9) bullet caught up in the same surgery — neither merge had yet touched CHANGELOG (house convention drafts these at merge time)._
+
+- - Capability Hub PR-2: hardware FFT (JL_FFT) and CRC16 (JL_CRC) wired behind
+  FM1_CAP_HWFFT / FM1_CAP_CRC feature flags (declared via --caps, $FM1_CAPS or
+  caps.declare; resolved by tools/cap_manifest.py). SDK-transcribed register
+  sequences, internal-RAM operand invariant, zero-copy runners, bounded-spin
+  hang guards; deterministic cross-validated test vectors (host harness + armed
+  device bench leg); cost accounting feeds the build budget gates without
+  replacing them. Default no-capability builds stay byte-identical on both
+  boards (golden-parity proven). Silicon numerical correctness and cycle
+  figures remain bench-pending (ledger §5.5): see tests/caps/BENCH-RESULTS.md.
+
+- Capability Hub PR-1: flag-gated capability registry skeleton (`tools/caps_registry.json`, 34 ledger-seeded entries, REFUTED claims excluded by name) + `tools/cap_manifest.py` resolver (M2 feature-vocab validation, loud refusal exit family, per-capability cost accounting feeding the existing budget gates) + suite. Zero behavior change: golden image byte-identical on all four board configs (parity-proved); no firmware/src, build.py, or store.h changes.
+
 ## 0.4 – 2026-12-23
 
 - **Audio guarantee spine:** **Audio guarantee spine (Phase 1 of the audio-guarantee program):** the platform now renders ahead of the DMA through a mirror ring inside `platform.c` — the `app_audio(out, n)` contract is untouched and host renders stay byte-identical — and declares its overload behaviour as policy P1–P4: thin one voice with a ~1.5 ms fade under low health, then silence-while-free with a faded ≥2 ms re-entry, then a musical stop; raw repeat and raw drop of old audio are excluded by construction. Deadline telemetry (`late`, `max_us`, `cpu_q8` + ring/gap/stack fields, Felucca `felucca_dbg` shape) lives in `.noinit` and survives resets for post-mortem; a lab-only span profiler (melodee lineage) sits behind `AG_AUDIO_PROFILE`, off in production. Every erase/save path now waits for a tail-aware ~300 ms true-silence moment (bounded — a stuck engine defers an update, never bricks one), and the master level glides per sample (OberVave 3.7 lineage) with a floor-guarded slew + voice-kill fade utility for apps. New build-time guarantees: a 32 KiB SRAM `.audio_text` carve (owner decision Q1=(a)) holding the engine hot path, enforced from `firmware/audio_residency.list` (16 functions, provisional pending bench data) with loud failures on stale lists, lost marks and XIP calls from resident code; mul64-erratum audit, pool/headroom check and a layout canary (JIANT 0.9.10 lesson) gate every build. Host-proven: 32 new unit checks incl. a 600-visit forced-overrun injection matched against an independently derived ladder model; deterministic double-build; anchors and `store.h` untouched. Device numbers await the EXP-1 bench checklist (Phase 3); none are claimed here.
@@ -37,7 +53,7 @@ apps pin those tags, never branches.
   re-release. SMK-37 prefixes unchanged (`SMK-37 Pro_99x` verified free). Family evidence: `SubFM-1-sys
   tools/make_catalog.py --check-identities`, minors 070–079 all FREE; probe builds proved end-to-end (identity
   `FM-1_070` decoded from package bytes on both the legacy and the repointed tree — see docs/APPS-INTERFACE.md
-  proof records). This branch is prepared as the `subcore-v0.3` candidate tag.
+  proof records). Cut as the `subcore-v0.3` tag.
 
 ## 0.2 – 2026-12-23
 
