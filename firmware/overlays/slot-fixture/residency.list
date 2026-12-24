@@ -14,7 +14,7 @@
 #                          (inherited by EVERY device build via
 #                           platform.c -> audio_guarantee.h; stock or overlay)
 # Verified by: tools/overlay_manifest.py --resolve slot-fixture (hygiene) and
-# tests/caps/overlay_device_proof.sh (positive leg = real device build whose
+# tests/caps/overlay_device_proof.py (positive leg = real device build whose
 # placed set must equal this list exactly; tamper legs must refuse with family
 # code 6). Re-audit procedure: firmware/overlays/README.md.
 fx_tri

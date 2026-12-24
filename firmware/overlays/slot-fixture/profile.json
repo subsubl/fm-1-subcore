@@ -4,7 +4,7 @@
   "title": "PR-3 gate-proof fixture: engine-slot replacement simulator (NOT a shipping app)",
   "engine_slot": "firmware/src/dinghy.c",
   "status": "fixture",
-  "audit_ref": "fm-1-subcore hub PR-3 acceptance A3; placed set derived from the AG_RESIDENT marks of tests/caps/overlay_fixture/engine_slot_fixture.c plus the two platform-spine helpers every build inherits via platform.c -> audio_guarantee.h; verified by the tests/caps/overlay_device_proof.sh positive leg (real device build, JieLi pi32v2 toolchain, 2026-12-24)",
+  "audit_ref": "fm-1-subcore hub PR-3 acceptance A3; placed set derived from the AG_RESIDENT marks of tests/caps/overlay_fixture/engine_slot_fixture.c plus the two platform-spine helpers every build inherits via platform.c -> audio_guarantee.h; verified by the tests/caps/overlay_device_proof.py positive leg (real device build, JieLi pi32v2 toolchain, 2026-12-24)",
   "date_audited": "2026-12-24",
   "notes": "Test fixture for the overlay-aware residency gates: models how a SubFM-1 overlay app (SUBTEST / twoop class) replaces the engine slot wholesale -- ONE engine C file over platform.c (see tests/caps/overlay_fixture/engine_slot_fixture.c). Residency list = the fixture engine's own AG_RESIDENT marks (fx_tri, fx_render) PLUS the two platform-spine helpers (ag_shed_take, ag_kill_fade_step) that EVERY device build inherits through platform.c -> audio_guarantee.h, stock or overlay. Production profiles (subtest/x-wave, twoop) are committed during the coordinated re-pin window -- owner word pending; see firmware/overlays/README.md for the audit procedure."
 }
