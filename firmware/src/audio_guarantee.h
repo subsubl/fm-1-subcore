@@ -174,7 +174,7 @@ static void ag_ring_init(ag_ring_t *g, int32_t *pool)
 {
     uint32_t k;
     for (k = 0; k < AG_RING_K; k++)
-        g->slots[k] = pool + k * AG_HALF_WORDS;
+        g->slots[k] = pool ? (pool + k * AG_HALF_WORDS) : 0;
     g->w = g->r = 0;
     g->evictions = 0;
     g->health = (1u << AG_RING_K) - 1u;         /* assume healthy until verdicts say otherwise:
@@ -189,7 +189,7 @@ static void ag_ring_init(ag_ring_t *g, int32_t *pool)
     g->served_fresh = g->served_silent = g->late_halves = g->absorbed = 0;
 }
 
-/* restart the ring (audio-path re-init): clears the P4 terminal state and the starvation
+/* restart the ring (audio-path re-init): clears the P4 pause state and the starvation
  * clock; the mirror cursors keep their continuity; telemetry is the caller's to keep or clear */
 static void ag_ring_reset(ag_ring_t *g)
 {
@@ -201,8 +201,8 @@ static void ag_ring_reset(ag_ring_t *g)
     g->stopped = 0;
 }
 
-/* the slot the renderer must write this half (the caller zeroes it first, per contract:
- * zeroed Q15 buffer, AG_HALF_FRAMES frames, pointer valid for the call only) */
+/* the slot the renderer must write this half (NULL in zero-copy direct-to-DMA mode:
+ * caller renders straight into the free DMA half) */
 static int32_t *ag_ring_render_slot(const ag_ring_t *g) { return g->slots[g->w % AG_RING_K]; }
 
 /* publish one freshly rendered half into the mirror history; the slot may be evicted at
@@ -216,9 +216,8 @@ static void ag_ring_publish(ag_ring_t *g)
     g->w++;
 }
 
-/* the slot the DMA half must be fed this half: the fresh render (the only unserved audio;
- * serving it keeps the timeline whole -- see the file header on "fill") */
-static const int32_t *ag_ring_serve_src(const ag_ring_t *g) { (void)g; return g->slots[(g->w - 1u) % AG_RING_K]; }
+/* the slot the DMA half must be fed this half (NULL in zero-copy direct-to-DMA mode) */
+static const int32_t *ag_ring_serve_src(const ag_ring_t *g) { return g->slots[(g->w - 1u) % AG_RING_K]; }
 
 /* P3/P4 shaping: apply the armed faded re-entry ramp to a half on the DMA side (frames,
  * L/R interleaved). The app never sees it. Called on a fresh serve while reentry_left != 0.
@@ -278,15 +277,25 @@ static uint32_t ag_visit_end(ag_ring_t *g, ag_dbg_t *d, uint32_t over_budget, ui
                                                      seed lives in ag_dbg_boot */
         d->ring_fill_min = fill;
 
-    /* P4 first: the bound outranks everything while it holds (terminal until reset) */
+    /* P4: sustained starvation pauses audio silently until rendering returns on time.
+     * On a live instrument, never latch permanently dead: an on-time half clears P4 and
+     * fades back in smoothly via reentry_left. */
     if (g->stopped) {
-        d->p4_stops++;                           /* exported every half the stop persists */
-        g->shed_req = 1;                         /* engines keep completing their fades */
-        g->served_silent++;
-        return AG_SERVE_SILENCE;
+        if (!over_budget) {
+            g->stopped = 0;
+            g->silenced = 0;
+            g->starve_ms = 0;
+            if (!g->reentry_left)
+                g->reentry_left = AG_REENTRY_RAMP_FRAMES;
+        } else {
+            d->p4_stops++;                       /* exported every half the pause persists */
+            g->shed_req = 1;                     /* engines keep completing their fades */
+            g->served_silent++;
+            return AG_SERVE_SILENCE;
+        }
     }
-    if (g->starve_ms >= AG_P4_STARVATION_MS) {
-        g->stopped = 1;                          /* musical stop: NOT a watchdog reset */
+    if (g->starve_ms >= AG_P4_STARVATION_MS && over_budget) {
+        g->stopped = 1;                          /* musical pause: NOT a watchdog reset */
         d->p4_stops++;
         g->shed_req = 1;
         g->served_silent++;
@@ -462,8 +471,13 @@ AG_RESIDENT static int32_t ag_kill_fade_step(int32_t amp_at_kill, uint32_t frame
  * inert custom sections. */
 #define AG_NOINIT_SECTION __attribute__((section(".noinit")))
 
+#ifndef AG_USE_MIRROR_RING
+#define AG_USE_MIRROR_RING 0                     /* default off: direct-to-DMA saves 12 KiB .pool + 2 KiB ISR copy */
+#endif
+#if AG_USE_MIRROR_RING
 static int32_t ag_pool_buf[AG_RING_K * AG_HALF_WORDS]
     __attribute__((section(".pool"), aligned(4)));
+#endif
 static ag_ring_t ag_ring;
 static ag_dbg_t ag_dbg AG_NOINIT_SECTION;
 static ag_silent_t ag_silent_gate;
@@ -511,7 +525,11 @@ static void ag_dbg_boot(ag_dbg_t *d)
 }
 static void ag_audio_boot(void)                /* fm1_cstart: instances live before the ISR can fire */
 {
+#if AG_USE_MIRROR_RING
     ag_ring_init(&ag_ring, ag_pool_buf);
+#else
+    ag_ring_init(&ag_ring, 0);
+#endif
     ag_silent_init(&ag_silent_gate);
     ag_dbg_boot(&ag_dbg);
 }

@@ -432,13 +432,16 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         int32_t *slot, *o;
         uint32_t i, b;
         snap = fm1_audio_free_half();           /* instrument (i): snapshot before the render */
+        o = &abuf[snap * HALF_WORDS];           /* the FREE half this visit owns */
         AG_SPAN_START(t_visit);
         slot = ag_ring_render_slot(&ag_ring);
+        if (!slot)
+            slot = o;                           /* zero-copy direct-to-DMA default */
         for (i = 0; i < HALF_WORDS; i++)
-            slot[i] = 0;                        /* zeroed-Q15 contract, into the RING SLOT ... */
+            slot[i] = 0;                        /* zeroed-Q15 contract */
         UAC_ONLY(uac_render_start());
         AG_SPAN_START(t_render);
-        AG_FAR(app_audio)(slot, HALF_FRAMES);   /* ... identical signature and semantics (AC-4).
+        AG_FAR(app_audio)(slot, HALF_FRAMES);   /* identical signature and semantics (AC-4).
                                                    AG_FAR: XIP->SRAM is beyond the 23-bit call
                                                    range; the volatile-slot indirection is the
                                                    platform's fl_far() precedent (ag_resident.h). */
@@ -451,7 +454,6 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         ag_tel_half(&ag_dbg, all, nested);      /* max_us keeps the nested time; load figures drop it */
         verdict = ag_visit_end(&ag_ring, &ag_dbg, all > AG_HALF_TICKS, t0);
         ag_prof_hist(all);
-        o = &abuf[snap * HALF_WORDS];           /* the FREE half this visit owns */
         if (verdict == AG_SERVE_SILENCE) {
             AG_SPAN_START(t_silence);
             for (i = 0; i < HALF_WORDS; i++)
@@ -461,9 +463,10 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         } else {
             const int32_t *src = ag_ring_serve_src(&ag_ring);
             AG_SPAN_START(t_copy);
-            for (i = 0; i < HALF_WORDS; i++)
-                o[i] = src[i];                  /* slot -> free DMA half, SAME visit: nominal
-                                                   speaker latency unchanged (spec §2 P1a) */
+            if (src && src != o) {
+                for (i = 0; i < HALF_WORDS; i++)
+                    o[i] = src[i];              /* mirror-ring mode: slot -> free DMA half */
+            }
             ag_ring_reentry_apply(&ag_ring, o); /* faded re-entry ramp (>= 2 ms) when armed */
             AG_SPAN_END(AG_SP_COPY, t_copy);
             AG_SPAN_START(t_master);

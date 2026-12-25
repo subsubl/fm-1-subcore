@@ -199,22 +199,25 @@ static void test_ladder_p4_terminal_and_reset(void)
     }
     int ok = saw_stop && g.starve_ms >= AG_P4_STARVATION_MS && d.p4_stops >= 1
          && d.silence_events == 1;            /* one stretch entered, however long it ran */
-    /* terminal: even an ON-TIME visit stays silent while P4 holds, shedding engines each half
-     * so their fades complete (musical stop, spec §2 Phase 1b P4) -- and pulses p4 once */
+    /* while still late, P4 continues to hold silence and shed voices */
     uint32_t stops_before = d.p4_stops;
-    uint32_t v = visit(&g, &d, 0, t += AG_HALF_TICKS, 7777);
+    uint32_t v = visit(&g, &d, 1, t += AG_HALF_TICKS, 7776);
     ok = ok && v == AG_SERVE_SILENCE && g.shed_req == 1 && d.p4_stops == stops_before + 1;
+    /* live-instrument auto-recovery: an ON-TIME visit clears P4 and arms a smooth fade-in */
+    v = visit(&g, &d, 0, t += AG_HALF_TICKS, 7777);
+    ok = ok && v == AG_SERVE_FRESH && !g.stopped && !g.silenced && g.starve_ms == 0
+         && g.reentry_left == AG_REENTRY_RAMP_FRAMES;
     /* the E1-direction accounting identity: every visit served exactly one way, and bridged
      * lates are a subset of all lates (Phase 2 refines this into the released equality) */
     ok = ok && g.served_fresh + g.served_silent == g.visits;
     ok = ok && g.absorbed <= g.late_halves;
-    /* ag_ring_reset (audio-path restart) is the ONLY way out */
+    /* ag_ring_reset still cleanly restores full health */
     ag_ring_reset(&g);
     ok = ok && !g.stopped && g.health == ((1u << AG_RING_K) - 1u) && g.starve_ms == 0
          && g.silenced == 0 && g.reentry_left == 0 && g.shed_req == 0;
     v = visit(&g, &d, 0, t += AG_HALF_TICKS, 8888);
     ok = ok && v == AG_SERVE_FRESH;
-    check(ok, "P4: starvation -> musical stop (terminal, sheds to completion); reset revives");
+    check(ok, "P4: starvation pauses silently while late; on-time visit auto-recovers with fade");
 }
 
 /* E1-direction forced-overrun injection: a deterministic pseudo-random script of on-time and
@@ -227,7 +230,7 @@ static void test_forced_overrun_shadow_model(void)
     ag_ring_t g; ag_dbg_t d;
     ag_ring_init(&g, pool); dbg_seed(&d);
     /* shadow state, re-derived from spec §2 Phase 1b: sliding health window, silence flag,
-     * starvation clock (~5 ms per silent half), the P4 bound and its terminal-until-reset rule */
+     * starvation clock (~5 ms per silent half), the P4 bound and auto-recovery on on-time */
     uint32_t sh_health = (1u << AG_RING_K) - 1u, sh_min = (1u << AG_RING_K) - 1u;
     int sh_silenced = 0, sh_stopped = 0;
     uint32_t sh_starve = 0;
@@ -245,9 +248,14 @@ static void test_forced_overrun_shadow_model(void)
         uint32_t sfill = (uint32_t)ag_popcount32(sh_health);
         if (sfill < sh_min) sh_min = sfill;
         uint32_t want;
-        if (sh_stopped) {                                /* P4 terminal: silent, sheds to completion */
-            want = AG_SERVE_SILENCE; sh_p4++; sh_silent++;
-        } else if (sh_starve >= AG_P4_STARVATION_MS) {   /* the bound fires -> musical stop */
+        if (sh_stopped) {
+            if (!late) {                                 /* P4 auto-recovers on an on-time half */
+                sh_stopped = 0; sh_silenced = 0; sh_starve = 0;
+                want = AG_SERVE_FRESH; sh_fresh++;
+            } else {
+                want = AG_SERVE_SILENCE; sh_p4++; sh_silent++;
+            }
+        } else if (sh_starve >= AG_P4_STARVATION_MS && late) {
             sh_stopped = 1; want = AG_SERVE_SILENCE; sh_p4++; sh_silent++;
         } else if (sfill == 0 && late) {                 /* P3 silence-while-free */
             if (!sh_silenced) { sh_silenced = 1; sh_silence_events++; }
@@ -570,7 +578,11 @@ static void touch_globals(void)
 {
     ag_sink += (int)ag_ring.w + (int)ag_ring.evictions + (int)ag_dbg.boots
              + (int)ag_silent_gate.confirmed + (int)ag_spoke_seq + (int)ag_t5_total
-             + (int)ag_t5_last + (int)ag_pool_buf[0] + (int)ag_audio_started;
+             + (int)ag_t5_last
+#if AG_USE_MIRROR_RING
+             + (int)ag_pool_buf[0]
+#endif
+             + (int)ag_audio_started;
     (void)&ag_zone_u_lo; (void)&ag_zone_u_hi; (void)&ag_zone_s_lo; (void)&ag_zone_s_hi;
     (void)(uintptr_t)ag_tail_hook;
 }
